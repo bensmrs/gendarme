@@ -42,6 +42,38 @@ end
 let modularize (suite, kind, f) =
   List.map (fun (name, m) -> (suite ^ " (" ^ name ^ ")", kind, f m))
 
+(** A few simple tests with CBOR *)
+let test_simple_types_cbor () =
+  check string "int>" "\024*" ([%encode.Cbor] ~v:42 Gendarme.int);
+  check string "string>" "b42" ([%encode.Cbor] ~v:"42" Gendarme.string);
+  check string "bool>" "\245" ([%encode.Cbor] ~v:true Gendarme.bool);
+  [%encode.Cbor] ~v:[1.2; 3.4] Gendarme.(list float)
+  |> check string "float list>" "\130\251?\243333333\251@\011333333";
+  [%decode.Cbor] ~v:"\132\001\002\003\004" Gendarme.(list int)
+  |> check (list int) "int list<" [1; 2; 3; 4];
+  check string "empty list 1>" "\128" ([%encode.Cbor] ~v:[] Gendarme.(list int));
+  check string "empty list 2>" "\128" ([%encode.Cbor] ~v:[] Gendarme.(empty_list));
+  check (list int) "empty list 1<" [] ([%decode.Cbor] ~v:"\128" Gendarme.(list int));
+  check (list string) "empty list 2<" [] ([%decode.Cbor] ~v:"\128" Gendarme.(empty_list));
+  let v = [%encode.Cbor] ~v:42 Gendarme.int in
+  check (float 1e-8) "int>float" 42. ([%decode.Cbor] ~v Gendarme.float);
+  check string "int option 1>" "\024*" ([%encode.Cbor] ~v:(Some 42) Gendarme.(option int));
+  check string "int option 2>" "\246" ([%encode.Cbor] ~v:None Gendarme.(option int));
+  check (option int) "int option 1<" (Some 42) ([%decode.Cbor] ~v:"\024*" Gendarme.(option int));
+  check (option int) "int option 2<" None ([%decode.Cbor] ~v:"\246" Gendarme.(option int));
+  [%encode.Cbor] ~v:(1, "b", 3) Gendarme.(triple int string int)
+  |> check string "int * string * int>" "\131\001ab\003";
+  [%decode.Cbor] ~v:"\131\001ab\003" Gendarme.(triple int string int)
+  |> check (triple int string int) "int * string * int<" (1, "b", 3);
+  [%encode.Cbor] ~v:[(42, "foo"); (123, "bar")] Gendarme.(pair int string |> list)
+  |> check string "(int * string) list 1>" "\130\130\024*cfoo\130\024{cbar";
+  [%decode.Cbor] ~v:"\130\130\024*cfoo\130\024{cbar" Gendarme.(pair int string |> list)
+  |> check (pair int string |> list) "(int * string) list 1<" [(42, "foo"); (123, "bar")];
+  [%encode.Cbor] ~v:[] Gendarme.(pair int string |> list)
+  |> check string "(int * string) list 2>" "\128";
+  [%decode.Cbor] ~v:"\128" Gendarme.(pair int string |> list)
+  |> check (pair int string |> list) "(int * string) list 2<" []
+
 (** A few simple tests with CSV<> *)
 let test_simple_types_csv () =
   check string "int>" "42\n" ([%encode.Csv] ~v:42 Gendarme.int);
@@ -236,28 +268,49 @@ let test_simple_types_yaml () =
 module M1' (Gendarme_json : JSON) (Gendarme_toml : TOML) = struct
   include Gendarme_json.Prelude
   include Gendarme_toml.Prelude
-  type t1 = { t1_foo: int [@csv "xxx"] [@csv.json "foo"] [@csv.yaml "bar"] [@json "foo"]
-                          [@yaml "foo"] [@toml "foo"] } [@@marshal]
+  type t1 = { t1_foo: int [@cbor "foo"] [@csv "xxx"] [@csv.json "foo"] [@csv.yaml "bar"]
+                          [@json "foo"] [@yaml "foo"] [@toml "foo"] } [@@marshal]
   let v1 = { t1_foo = 42 }
-  type t2 = { t2_foo: int [@csv "foo"] [@csv.json "foo"] [@json "foo"];
+  type t2 = { t2_foo: int [@cbor "foo"] [@csv "foo"] [@csv.json "foo"] [@json "foo"];
               t2_bar: float [@csv "bar"] [@csv.json "bar"] [@yaml "bar"];
               t3_baz: string [@csv "baz"] [@csv.json "baz"] [@toml "baz"] } [@@marshal]
   let v2 = { t2_foo = 42; t2_bar = 1.1; t3_baz = "foo" }
-  type t3 = { t3_foo: int [@csv "foo"] [@csv.json "foo"] [@json "foo"] [@yaml "foo"] [@toml "foo"];
-              t3_bar: float [@csv "bar"] [@csv.json "bar"] [@json "bar"] [@yaml "bar"]
+  type t3 = { t3_foo: int [@cbor "foo"] [@csv "foo"] [@csv.json "foo"] [@json "foo"] [@yaml "foo"]
+                          [@toml "foo"];
+              t3_bar: float [@cbor "bar"] [@csv "bar"] [@csv.json "bar"] [@json "bar"] [@yaml "bar"]
                             [@toml "bar"] } [@@marshal]
   let v3 = { t3_foo = 42; t3_bar = 1.1 }
-  type t4 = { t4_foo: int [@csv.json "foo"] [@json "foo"] [@yaml "foo"] [@toml "foo"];
-              t4_bar: t1 [@csv.json "bar"] [@json "bar"] [@yaml "bar"] [@toml "bar"] } [@@marshal]
+  type t4 = { t4_foo: int [@cbor "foo"] [@csv.json "foo"] [@json "foo"] [@yaml "foo"] [@toml "foo"];
+              t4_bar: t1 [@cbor "bar"] [@csv.json "bar"] [@json "bar"] [@yaml "bar"] [@toml "bar"] }
+            [@@marshal]
   let v4 = { t4_foo = 42; t4_bar = { t1_foo = 42 } }
-  type t5 = { t5_foo: int [@csv "foo"] [@csv.json "foo"] [@json "foo"] [@yaml "foo"] [@toml "foo"];
-              t5_bar: int * string [@csv "bar"] [@csv.json "bar"] [@json "bar"] [@yaml "bar"]
-                                   [@toml "bar"] } [@@marshal]
+  type t5 = { t5_foo: int [@cbor "foo"] [@csv "foo"] [@csv.json "foo"] [@json "foo"] [@yaml "foo"]
+                          [@toml "foo"];
+              t5_bar: int * string [@cbor "bar"] [@csv "bar"] [@csv.json "bar"] [@json "bar"]
+                                   [@yaml "bar"] [@toml "bar"] } [@@marshal]
   let v5 = { t5_foo = 42; t5_bar = (1, "bar") }
   let v5' = { t5_foo = 123; t5_bar = (3, "baz") }
 end
 
 module M1 = M1' (Gendarme_yojson) (Gendarme_otoml)
+
+(** A few record tests with CBOR *)
+let test_records_cbor () =
+  check string "t1>" "\161cfoo\024*" M1.([%encode.Cbor] ~v:v1 t1);
+  check string "t2>" "\161cfoo\024*" M1.([%encode.Cbor] ~v:v2 t2);
+  M1.([%encode.Cbor] ~v:v3 t3)
+  |> check string "t3>" "\162cfoo\024*cbar\251?\241\153\153\153\153\153\154";
+  M1.([%decode.Cbor] ~v:"\162cfoo\024*cbar\251?\241\153\153\153\153\153\154" t3 = v3)
+  |> check bool "t3<" true;
+  check string "t4>" "\162cfoo\024*cbar\161cfoo\024*" M1.([%encode.Cbor] ~v:v4 t4);
+  check bool "t4<" true M1.([%decode.Cbor] ~v:"\162cfoo\024*cbar\161cfoo\024*" t4 = v4);
+  check string "t5>" "\162cfoo\024*cbar\130\001cbar" M1.([%encode.Cbor] ~v:v5 t5);
+  check bool "t5<" true M1.([%decode.Cbor] ~v:"\162cfoo\024*cbar\130\001cbar" t5 = v5);
+  let cbor = "\130\162cfoo\024*cbar\130\001cbar\162cfoo\024{cbar\130\003cbaz" in
+  check string "t5l>" cbor M1.([%encode.Cbor] ~v:[v5; v5'] (Gendarme.list t5));
+  check bool "t5l<" true M1.([%decode.Cbor] ~v:cbor (Gendarme.list t5) = [v5; v5']);
+  check string "t5l0>" "\128" M1.([%encode.Cbor] ~v:[] (Gendarme.list t5));
+  check bool "t5l0<" true M1.([%decode.Cbor] ~v:"\128" (Gendarme.list t5) = [])
 
 (** A few record tests with CSV<> *)
 let test_records_csv () =
@@ -362,7 +415,8 @@ module M2' (Gendarme_json : JSON) (Gendarme_toml : TOML) = struct
   type t3 = Foo3 of t3 list | Bar3 of M1.t5 [@@marshal]
   let v3 = Foo3 [Foo3 []]
   let v3' = Bar3 { t5_foo = 42; t5_bar = (12, "foo") }
-  type t4 = { foo4: t2 [@csv] [@csv.json] [@json] [@yaml] [@toml] [@default Foo2] } [@@marshal]
+  type t4 = { foo4: t2 [@cbor] [@csv] [@csv.json] [@json] [@yaml] [@toml] [@default Foo2] }
+            [@@marshal]
   let v4 = { foo4 = Foo2 }
   let v4' = { foo4 = Bar2 (2, "foo") }
   type t5 = Foo5 of M1.t1 | Bar5 of M1.t3 [@@marshal]
@@ -371,6 +425,31 @@ module M2' (Gendarme_json : JSON) (Gendarme_toml : TOML) = struct
 end
 
 module M2 = M2' (Gendarme_yojson) (Gendarme_otoml)
+
+(** A few variant tests with CBOR *)
+let test_variants_cbor () =
+  check string "t1 1>" "dFoo1" M2.([%encode.Cbor] ~v:v1 t1);
+  check string "t1 2>" "dBar1" M2.([%encode.Cbor] ~v:v1' t1);
+  check bool "t1 1<" true M2.([%decode.Cbor] ~v:"dFoo1" t1 = v1);
+  check bool "t1 2<" true M2.([%decode.Cbor] ~v:"dBar1" t1 = v1');
+  check string "t2 1>" "dFoo2" M2.([%encode.Cbor] ~v:v2 t2);
+  check string "t2 2>" "\131dBar2\024*cbar" M2.([%encode.Cbor] ~v:v2' t2);
+  check bool "t2 1<" true M2.([%decode.Cbor] ~v:"dFoo2" t2 = v2);
+  check bool "t2 2<" true M2.([%decode.Cbor] ~v:"\131dBar2\024*cbar" t2 = v2');
+  check string "t3 1>" "\130dFoo3\129\130dFoo3\128" M2.([%encode.Cbor] ~v:v3 t3);
+  check string "t3 2>" "\130dBar3\162cfoo\024*cbar\130\012cfoo" M2.([%encode.Cbor] ~v:v3' t3);
+  check bool "t3 1<" true M2.([%decode.Cbor] ~v:"\130dFoo3\129\130dFoo3\128" t3 = v3);
+  check bool "t3 2<" true M2.([%decode.Cbor] ~v:"\130dBar3\162cfoo\024*cbar\130\012cfoo" t3 = v3');
+  check string "t4 1>" "\161dfoo4dFoo2" M2.([%encode.Cbor] ~v:v4 t4);
+  check string "t4 2>" "\161dfoo4\131dBar2\002cfoo" M2.([%encode.Cbor] ~v:v4' t4);
+  check bool "t4 1<" true M2.([%decode.Cbor] ~v:"\161dfoo4dFoo2" t4 = v4);
+  check bool "t4 2<" true M2.([%decode.Cbor] ~v:"\161dfoo4\131dBar2\002cfoo" t4 = v4');
+  check string "t5 1>" "\130dFoo5\161cfoo\001" M2.([%encode.Cbor] ~v:v5 t5);
+  M2.([%encode.Cbor] ~v:v5' t5)
+  |> check string "t5 2>" "\130dBar5\162cfoo\002cbar\251@\b\204\204\204\204\204\205";
+  check bool "t5 1<" true M2.([%decode.Cbor] ~v:"\130dFoo5\161cfoo\001" t5 = v5);
+  M2.([%decode.Cbor] ~v:"\130dBar5\162cfoo\002cbar\251@\b\204\204\204\204\204\205" t5 = v5')
+  |> check bool "t5 2<" true
 
 (** A few variant tests with CSV<> *)
 let test_variants_csv () =
@@ -527,6 +606,27 @@ end
 (** Check whether two seqs are equal *)
 let seq_eq s s' = List.for_all2 (=) (List.of_seq s) (List.of_seq s')
 
+(** A few proxy tests with CBOR *)
+let test_proxies_cbor () =
+  check string "t1>" "\133\001\002\003\004\005" M3.([%encode.Cbor] ~v:v1 t1);
+  check bool "t1<" true M3.([%decode.Cbor] ~v:"\133\001\002\003\004\005" t1 |> seq_eq v1);
+  (* The Hashtbl iteration order is unspecified, so we check the two combinations *)
+  let cbor = "\162cfoo\024*cbar\012" in
+  let cbor' = "\162cbar\012cfoo\024*" in
+  check bool "t2>" true M3.(let s = [%encode.Cbor] ~v:v2 t2 in s = cbor || s = cbor');
+  let s = M3.([%decode.Cbor] ~v:cbor t2 |> Hashtbl.to_seq) in
+  check bool "t2<" true (seq_eq s M3.s2 || seq_eq s M3.s2');
+  let cbor = "\162\251?\241\153\153\153\153\153\154\024*\251@\004\000\000\000\000\000\000\012" in
+  let cbor' = "\162\251@\004\000\000\000\000\000\000\012\251?\241\153\153\153\153\153\154\024*" in
+  check bool "t3>" true M3.(let s = [%encode.Cbor] ~v:v3 t3 in s = cbor || s = cbor');
+  let s = M3.([%decode.Cbor] ~v:cbor t3 |> Hashtbl.to_seq) in
+  check bool "t3<" true (seq_eq s M3.s3 || seq_eq s M3.s3');
+  let cbor = "\162\130\001\002\003\130\004\005\006" in
+  let cbor' = "\162\130\004\005\006\130\001\002\003" in
+  check bool "t4>" true M3.(let s = [%encode.Cbor] ~v:v4 t4 in s = cbor || s = cbor');
+  let s = M3.([%decode.Cbor] ~v:cbor t4 |> Hashtbl.to_seq) in
+  check bool "t4<" true (seq_eq s M3.s4 || seq_eq s M3.s4')
+
 (** A few proxy tests with CSV<> *)
 let test_proxies_csv () =
   check string "t1>" "1\n2\n3\n4\n5\n" M3.([%encode.Csv] ~v:v1 t1);
@@ -648,6 +748,20 @@ module M4 = struct
   module M3 = Gendarme.Set.Make (Gendarme.Int)
   let v3 = M3.of_list [1; 2; 3; 5; 8]
 end
+
+(** A few wrapper tests with CBOR *)
+let test_wrappers_cbor () =
+  let cbor = "\162\001\002\003\005" in
+  check string "M1.t>" cbor M4.(M1.t Gendarme.int |> [%encode.Cbor] ~v:v1);
+  check bool "M1.t<" true M4.(M1.t Gendarme.int |> [%decode.Cbor] ~v:cbor |> M1.to_seq |> seq_eq s);
+  (* The Hashtbl iteration order is unspecified, so we check the two combinations *)
+  let cbor' = "\162\003\005\001\002" in
+  let s = M4.(M2.t Gendarme.int |> [%encode.Cbor] ~v:v2) in
+  check bool "M2.t>" true (s = cbor || s = cbor');
+  let s = M4.(M2.t Gendarme.int |> [%decode.Cbor] ~v:cbor |> M2.to_seq) in
+  check bool "M2.t<" true (seq_eq s M4.s || seq_eq s M4.s');
+  check string "M3.t>" "\133\001\002\003\005\b" M4.([%encode.Cbor] ~v:v3 M3.t);
+  check bool "M3.t<" true M4.([%decode.Cbor] ~v:"\133\001\002\003\005\b" M3.t |> M3.equal v3)
 
 (** A few wrapper tests with CSV<> *)
 let test_wrappers_csv () =
@@ -977,6 +1091,7 @@ let test_exceptions () =
 let () =
   run "ppx_marshal" [
     ("simple types",
+      ("test_simple_types_cbor", `Quick, test_simple_types_cbor)::
       ("test_simple_types_csv", `Quick, test_simple_types_csv)::
       ("test_simple_types_csv_json", `Quick, test_simple_types_csv_json)::
       ("test_simple_types_csv_yaml", `Quick, test_simple_types_csv_yaml)::
@@ -984,24 +1099,28 @@ let () =
       modularize ("test_simple_types_toml", `Quick, test_simple_types_toml) toml @
       [("test_simple_types_yaml", `Quick, test_simple_types_yaml)]);
     ("records",
+      ("test_records_cbor", `Quick, test_records_cbor)::
       ("test_records_csv", `Quick, test_records_csv)::
       ("test_records_csv_json", `Quick, test_records_csv_json)::
       modularize ("test_records_json", `Quick, test_records_json) json @
       modularize ("test_records_toml", `Quick, test_records_toml) toml @
       [("test_records_yaml", `Quick, test_records_yaml)]);
     ("variants",
+      ("test_variants_cbor", `Quick, test_variants_cbor)::
       ("test_variants_csv", `Quick, test_variants_csv)::
       ("test_variants_csv_json", `Quick, test_variants_csv_json)::
       modularize ("test_variants_json", `Quick, test_variants_json) json @
       modularize ("test_variants_toml", `Quick, test_variants_toml) toml @
       [("test_variants_yaml", `Quick, test_variants_yaml)]);
     ("proxies",
+      ("test_proxies_cbor", `Quick, test_proxies_cbor)::
       ("test_proxies_csv", `Quick, test_proxies_csv)::
       ("test_proxies_csv_json", `Quick, test_proxies_csv_json)::
       modularize ("test_proxies_json", `Quick, test_proxies_json) json @
       modularize ("test_proxies_toml", `Quick, test_proxies_toml) toml @
       [("test_proxies_yaml", `Quick, test_proxies_yaml)]);
     ("wrappers",
+      ("test_wrappers_cbor", `Quick, test_wrappers_cbor)::
       ("test_wrappers_csv", `Quick, test_wrappers_csv)::
       ("test_wrappers_csv_json", `Quick, test_wrappers_csv_json)::
       modularize ("test_wrappers_json", `Quick, test_wrappers_json) json @

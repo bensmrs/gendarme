@@ -4,6 +4,13 @@
  (modules gendarme))
 
 (library
+ (name gendarme_cbor)
+ (public_name gendarme-cbor)
+ (modules gendarme_cbor)
+ (libraries gendarme cbor)
+ (preprocess (pps ppx_marshal_ext)))
+
+(library
  (name gendarme_csv)
  (public_name gendarme-csv)
  (modules gendarme_csv)

@@ -17,6 +17,15 @@
  (maintenance_intent "(latest)"))
 
 (package
+ (name gendarme-cbor)
+ (synopsis "Libraries to marshal OCaml data structures (CBOR)")
+ (description "This package allows to marshal OCaml data structures to CBOR")
+ (maintenance_intent "(latest)")
+ (depends
+  (ppx_marshal_ext (= :version))
+  (cbor (>= 0.3))))
+
+(package
  (name gendarme-csv)
  (synopsis "Libraries to marshal OCaml data structures (CSV)")
  (description "This package allows to marshal OCaml data structures to CSV")

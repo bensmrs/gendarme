@@ -67,6 +67,7 @@ For now, `Gendarme` can encode data in the following formats:
 
 | Format | Library | Internal type | Remarks |
 |---|---|---|---|
+| CBOR | [CBOR](https://opam.ocaml.org/packages/cbor/) | `CBOR.Simple.t` |
 | CSV | [OCaml CSV](https://opam.ocaml.org/packages/csv/) | `Csv.t` | This is a functorial encoder, supposed to be used in combination with a modular encoder for complex types (*e.g.* tuples of records). A sane choice is to combine it with JSON.
 | JSON | [Ezjsonm](https://opam.ocaml.org/packages/ezjsonm/) | `Ezjsonm.value`
 || [Yojson](https://opam.ocaml.org/packages/yojson/) | `Yojson.Safe.t` |
