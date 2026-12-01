@@ -18,6 +18,13 @@
  (preprocess (pps ppx_marshal_ext)))
 
 (library
+ (name gendarme_msgpack)
+ (public_name gendarme-msgpack)
+ (modules gendarme_msgpack)
+ (libraries gendarme msgpck)
+ (preprocess (pps ppx_marshal_ext)))
+
+(library
  (name gendarme_yaml)
  (public_name gendarme-yaml)
  (modules gendarme_yaml)

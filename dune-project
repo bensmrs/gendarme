@@ -51,6 +51,15 @@
  (maintenance_intent "(latest)"))
 
 (package
+ (name gendarme-msgpack)
+ (synopsis "Libraries to marshal OCaml data structures (MessagePack)")
+ (description "This package allows to marshal OCaml data structures to MessagePack")
+ (maintenance_intent "(latest)")
+ (depends
+  (ppx_marshal_ext (= :version))
+  (msgpck (>= 1.1))))
+
+(package
  (name gendarme-otoml)
  (synopsis "Libraries to marshal OCaml data structures (TOML [OTOML])")
  (description "This package allows to marshal OCaml data structures to TOML using OTOML")

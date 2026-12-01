@@ -1,5 +1,5 @@
 (test
  (name run_tests)
  (package ppx_marshal)
- (libraries alcotest gendarme gendarme-cbor gendarme-csv gendarme-ezjsonm gendarme-otoml gendarme-to-ml gendarme-yaml gendarme-yojson)
- (preprocess (pps ppx_marshal -- --with-encoders cbor,csv.yaml,csv.yojson,yaml)))
+ (libraries alcotest gendarme gendarme-cbor gendarme-csv gendarme-ezjsonm gendarme-msgpack gendarme-otoml gendarme-to-ml gendarme-yaml gendarme-yojson)
+ (preprocess (pps ppx_marshal -- --with-encoders cbor,csv.yaml,csv.yojson,msgpack,yaml)))
