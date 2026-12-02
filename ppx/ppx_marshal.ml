@@ -23,31 +23,42 @@ let remove_marshal_attr =
   List.filter (fun { attr_name = { txt; _ }; _ } -> txt <> "marshal" && txt <> "marshal.safe")
 
 (** Generate an expression from a core type *)
-let rec expr_of_core_type = function
-  | { ptyp_desc = Ptyp_constr (constr, []); ptyp_loc = loc; _ } ->
-      pexp_ident ~loc constr |> unwrap ~loc
-  | { ptyp_desc = Ptyp_constr (constr, params); ptyp_loc = loc; _ } ->
-      List.map (fun param -> (Nolabel, expr_of_core_type param |> wrap ~loc)) params
-      |> pexp_apply ~loc (pexp_ident ~loc constr) |> unwrap ~loc
-  | { ptyp_desc = Ptyp_tuple tuple; ptyp_loc = loc; _ } ->
-      let tuplen = "tuple" ^ (List.length tuple |> Int.to_string) in
-      List.map (fun arg -> (Nolabel, expr_of_core_type arg |> wrap ~loc)) tuple
-      |> pexp_apply ~loc (evar ~loc tuplen) |> unwrap ~loc
-  | { ptyp_desc = Ptyp_var v; ptyp_loc = loc; _ } ->
-      lident_t ~loc ("$" ^ v) |> pexp_ident ~loc |> unwrap ~loc
-  | { ptyp_desc = Ptyp_arrow _; ptyp_loc = loc; _ } ->
-      eerr_ma ~loc "cannot marshal function types"
-  | { ptyp_desc = Ptyp_object _; ptyp_loc = loc; _ } ->
-      eerr_ma ~loc "cannot marshal object types"
-  | { ptyp_desc = Ptyp_class _; ptyp_loc = loc; _ } ->
-      eerr_ma ~loc "cannot marshal class types"
-  | { ptyp_desc = Ptyp_variant _; ptyp_loc = loc; _ } ->
-      eerr_ma ~loc "cannot marshal polymorphic variants"
-  | { ptyp_desc = Ptyp_package _; ptyp_loc = loc; _ } ->
-      eerr_ma ~loc "cannot marshal packages"
-  | { ptyp_desc = Ptyp_extension _; ptyp_loc = loc; _ } ->
-      eerr_ma ~loc "cannot marshal extension nodes"
-  | { ptyp_loc = loc; _ } -> eerr_ma ~loc "does not know what to do with this"
+let expr_of_core_type t =
+  let rec expr_of_core_type_rec lets = function
+    | { ptyp_desc = Ptyp_constr (constr, []); ptyp_loc = loc; _ } ->
+        (pexp_ident ~loc constr |> unwrap ~loc, lets)
+    | { ptyp_desc = Ptyp_constr (constr, params); ptyp_loc = loc; _ } ->
+        let (args, lets) = List.fold_left (fun (args, lets) param ->
+          let (e, lets') = expr_of_core_type_rec lets param in
+          ((Nolabel, wrap ~loc e)::args, lets @ lets')) ([], []) params in
+        (List.rev args |> pexp_apply ~loc (pexp_ident ~loc constr) |> unwrap ~loc, lets)
+    | { ptyp_desc = Ptyp_tuple tuple; ptyp_loc = loc; _ } ->
+        let tuplen = "tuple" ^ (List.length tuple |> Int.to_string) in
+        let (args, lets) = List.fold_left (fun (args, lets) param ->
+          let (e, lets') = expr_of_core_type_rec lets param in
+          ((Nolabel, wrap ~loc e)::args, lets @ lets')) ([], []) tuple in
+        (List.rev args |> pexp_apply ~loc (evar ~loc tuplen) |> unwrap ~loc, lets)
+    | { ptyp_desc = Ptyp_var v; ptyp_loc = loc; _ } ->
+        (lident_t ~loc ("_$" ^ v) |> pexp_ident ~loc |> unwrap ~loc, lets)
+    | { ptyp_desc = Ptyp_alias (t, a); ptyp_loc = loc; _ } ->
+        let alias = string_of_ptyp_alias a in
+        let (e, lets) = expr_of_core_type_rec lets t in
+        (e, let' ~loc Nonrecursive (pvar ~loc ("_$" ^ alias)) e::lets)
+    | { ptyp_desc = Ptyp_variant _; ptyp_loc = loc; _ } ->
+        (eerr_ma ~loc "cannot marshal polymorphic variants", lets)
+    | { ptyp_desc = Ptyp_arrow _; ptyp_loc = loc; _ } ->
+        (eerr_ma ~loc "cannot marshal function types", lets)
+    | { ptyp_desc = Ptyp_object _; ptyp_loc = loc; _ } ->
+        (eerr_ma ~loc "cannot marshal object types", lets)
+    | { ptyp_desc = Ptyp_class _; ptyp_loc = loc; _ } ->
+        (eerr_ma ~loc "cannot marshal class types", lets)
+    | { ptyp_desc = Ptyp_package _; ptyp_loc = loc; _ } ->
+        (eerr_ma ~loc "cannot marshal packages", lets)
+    | { ptyp_desc = Ptyp_extension _; ptyp_loc = loc; _ } ->
+        (eerr_ma ~loc "cannot marshal extension nodes", lets)
+    | { ptyp_loc = loc; _ } -> (eerr_ma ~loc "does not know what to do with this", lets) in
+  let (e, lets) = expr_of_core_type_rec [] t in
+  List.fold_right (@@) lets e
 
 (** Wrap get cases *)
 let wrap_get ~loc cases =
@@ -259,7 +270,7 @@ let process_decl ({ ptype_attributes; ptype_loc = loc; _ } as decl) =
         | l ->
             List.fold_right (fun ({ ptyp_desc; ptyp_loc = loc; _ }, _) e -> match ptyp_desc with
               | Ptyp_any -> fun_' ~loc (ppat_any ~loc) e
-              | Ptyp_var v -> fun_ ~loc ("$" ^ v) e
+              | Ptyp_var v -> fun_ ~loc ("_$" ^ v) e
               | _ -> eerr_ma ~loc "can only marshal type variables") l (wrap ~loc expr) in
       let pat = ppat_var ~loc ptype_name in
       let attributes = [ignore_warn ~loc 33; ignore_warn ~loc 39] in

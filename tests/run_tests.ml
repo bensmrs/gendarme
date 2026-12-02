@@ -36,6 +36,8 @@ module _ = struct
   type t7 = (t6 * t3) list * t5 [@@marshal]
   let _ = (t7:(((int * string) * int) list * string list list) Gendarme.ty)
   type _t = t7
+  type t8 = int as 'a [@@marshal]
+  let _ = (t8:t8 Gendarme.ty)
 end
 
 (** Modularize a test suite *)
