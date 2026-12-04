@@ -22,43 +22,135 @@ let get_marshal_attr =
 let remove_marshal_attr =
   List.filter (fun { attr_name = { txt; _ }; _ } -> txt <> "marshal" && txt <> "marshal.safe")
 
+(** The type of base types *)
+type base = Zero | One of longident loc | Opaque
+
 (** Generate an expression from a core type *)
 let expr_of_core_type t =
-  let rec expr_of_core_type_rec lets = function
+  let rec expr_of_core_type_rec lets base = function
     | { ptyp_desc = Ptyp_constr (constr, []); ptyp_loc = loc; _ } ->
-        (pexp_ident ~loc constr |> unwrap ~loc, lets)
+        let base = match base with Zero -> One constr | _ -> Opaque in
+        (pexp_ident ~loc constr |> unwrap ~loc, lets, base)
     | { ptyp_desc = Ptyp_constr (constr, params); ptyp_loc = loc; _ } ->
+        let base = match base with Zero -> One constr | _ -> Opaque in
         let (args, lets) = List.fold_left (fun (args, lets) param ->
-          let (e, lets') = expr_of_core_type_rec lets param in
-          ((Nolabel, wrap ~loc e)::args, lets @ lets')) ([], []) params in
-        (List.rev args |> pexp_apply ~loc (pexp_ident ~loc constr) |> unwrap ~loc, lets)
+          let (e, lets, _) = expr_of_core_type_rec lets Opaque param in
+          ((Nolabel, wrap ~loc e)::args, lets)) ([], lets) params in
+        (List.rev args |> pexp_apply ~loc (pexp_ident ~loc constr) |> unwrap ~loc, lets, base)
     | { ptyp_desc = Ptyp_tuple tuple; ptyp_loc = loc; _ } ->
         let tuplen = "tuple" ^ (List.length tuple |> Int.to_string) in
         let (args, lets) = List.fold_left (fun (args, lets) param ->
-          let (e, lets') = expr_of_core_type_rec lets param in
-          ((Nolabel, wrap ~loc e)::args, lets @ lets')) ([], []) tuple in
-        (List.rev args |> pexp_apply ~loc (evar ~loc tuplen) |> unwrap ~loc, lets)
+          let (e, lets, _) = expr_of_core_type_rec lets Opaque param in
+          ((Nolabel, wrap ~loc e)::args, lets)) ([], lets) tuple in
+        (List.rev args |> pexp_apply ~loc (evar ~loc tuplen) |> unwrap ~loc, lets, Opaque)
     | { ptyp_desc = Ptyp_var v; ptyp_loc = loc; _ } ->
-        (lident_t ~loc ("_$" ^ v) |> pexp_ident ~loc |> unwrap ~loc, lets)
+        (* If we inherit from a type variable within a polymorphic variant, we know it is local to
+           the variant, so we can safely have the expression and the base disagree *)
+        let base = match base with Zero -> One (dot_t ~loc ["$M"; "_" ^ v]) | _ -> Opaque in
+        (pexp_ident ~loc (lident_t ~loc ("_$" ^ v)) |> unwrap ~loc, lets, base)
     | { ptyp_desc = Ptyp_alias (t, a); ptyp_loc = loc; _ } ->
         let alias = string_of_ptyp_alias a in
-        let (e, lets) = expr_of_core_type_rec lets t in
-        (e, let' ~loc Nonrecursive (pvar ~loc ("_$" ^ alias)) e::lets)
-    | { ptyp_desc = Ptyp_variant _; ptyp_loc = loc; _ } ->
-        (eerr_ma ~loc "cannot marshal polymorphic variants", lets)
+        let (e, (lets_v, lets_t), base) = expr_of_core_type_rec lets Zero t in
+        let str = pstr_type ~loc Nonrecursive [typedecl ~loc ("_" ^ alias) t] in
+        let base = match base with
+          | Opaque -> One (dot_t ~loc ["$M"; "_" ^ alias])
+          | _ -> base in
+        (e, (let' ~loc Nonrecursive (pvar ~loc ("_$" ^ alias)) (wrap ~loc e)::lets_v, str::lets_t),
+         base)
+    | { ptyp_desc = Ptyp_variant (_, Open, _); ptyp_loc = loc; _ } ->
+        (eerr_ma ~loc "cannot marshal open polymorphic variants", lets, Opaque)
+    | { ptyp_desc = Ptyp_variant (l, _, _); ptyp_loc = loc; _ } as t ->
+        let rec process_variant (get, put, lets as acc) = function
+          | [] -> acc
+          | { prf_desc = Rinherit inh; prf_loc = loc; _ }::tl ->
+              let (e, lets, base) = match expr_of_core_type_rec lets Zero inh with
+                | e, lets, One base -> e, lets, base
+                | e, (lets_v, lets_t), Opaque ->
+                    (* We need to find a temporary type name which is both unique and deterministic,
+                       to not change the AST at each compilation. Using the number of type
+                       definitions seems good enough. *)
+                    let temp = "_" ^ (List.length lets_t |> Int.to_string) in
+                    let str = pstr_type ~loc Nonrecursive [typedecl ~loc temp inh] in
+                    (e, (lets_v, str::lets_t), dot_t ~loc ["$M"; temp])
+                | _, _, Zero -> failwith "Unreachable" in
+              let lhs = ppat_alias ~loc (ppat_type ~loc:base.loc base) (Loc.make ~loc "%v") in
+              let ty = wrap ~loc e in
+              let rhs = apply ~loc (dot ~loc ["%M"; "pack"])
+                [apply_v ~loc (dot ~loc ["%M"; "marshal"]) (evar ~loc "%v") ty] in
+              let get' = case ~lhs ~guard ~rhs in
+              (* The witness’ put branch needs to be generalized *)
+              let put' = pexp_coerce ~loc (apply_v ~loc (dot ~loc ["%M"; "unmarshal"])
+                                                   (evar ~loc "%v") ty) None t in
+              let lhs = ppat_any ~loc in
+              let rhs = raise_ ~loc "Type_error" [] in
+              let put = match put with
+                | None -> Some (pexp_try ~loc put' [case ~lhs ~guard ~rhs])
+                | Some put -> Some (pexp_try ~loc put' [case ~lhs ~guard ~rhs:put]) in
+              process_variant (get'::get, put, lets) tl
+          | { prf_desc = (Rtag (_, true, _::_) | Rtag (_, false,  _::_::_)); prf_loc; _ }::_ ->
+              (get, Some (eerr_ma ~loc:prf_loc "cannot marshal conjunctive types"), lets)
+          | { prf_desc = Rtag (tag, _, args); prf_loc = loc; _ }::tl ->
+              let str_ty = ptyp_constr ~loc (lident_t ~loc:tag.loc "string") [] in
+              let args = match args with
+                | [] -> []
+                | { ptyp_desc = Ptyp_tuple l; _ }::[] -> l
+                | _ -> args in
+              let (e, lets, _) = match args with
+                | [] -> expr_of_core_type_rec lets Opaque str_ty
+                | l -> ptyp_tuple ~loc (str_ty::l) |> expr_of_core_type_rec lets Opaque in
+              let ty = wrap ~loc e in
+              let pat_vars =
+                List.mapi (fun i { ptyp_loc = loc; _ } -> pvar ~loc ("%" ^ string_of_int i)) args in
+              let exp_vars =
+                List.mapi (fun i { ptyp_loc = loc; _ } -> evar ~loc ("%" ^ string_of_int i)) args in
+              let lhs = variant_p ~loc tag.txt pat_vars in
+              let rhs = apply ~loc (dot ~loc ["%M"; "pack"])
+                [apply_v ~loc (dot ~loc ["%M"; "marshal"])
+                         (tuple_e ~loc (estring ~loc:tag.loc tag.txt::exp_vars)) ty] in
+              let get' = case ~lhs ~guard ~rhs in
+
+              let ctor_pat = pstring ~loc:tag.loc tag.txt in
+              let lhs = match args with
+                | [] -> ctor_pat
+                | _ -> ppat_tuple ~loc (ctor_pat::pat_vars) in
+              let rhs = variant_e ~loc:tag.loc tag.txt exp_vars in
+              let lhs' = ppat_any ~loc in
+              let rhs' = raise_ ~loc "Type_error" [] in
+              let put' =
+                pexp_match ~loc (apply_v ~loc (dot ~loc ["%M"; "unmarshal"]) (evar ~loc "%v") ty)
+                           [case ~lhs ~guard ~rhs; case ~lhs:lhs' ~guard ~rhs:rhs'] in
+              let lhs = ppat_any ~loc in
+              let put = match put with
+                | None -> Some (pexp_try ~loc put' [case ~lhs ~guard ~rhs:rhs'])
+                | Some put -> Some (pexp_try ~loc put' [case ~lhs ~guard ~rhs:put]) in
+
+              process_variant (get'::get, put, lets) tl in
+        let (get, put, lets) = process_variant ([], None, lets) l in
+        let a_get = pexp_function ~loc get |> fun_m ~loc "%M" in
+        (construct_e ~loc "Alt" [pexp_record ~loc
+          [(lident_t ~loc "a_get", { a_get with pexp_attributes = [ignore_warn ~loc 11] });
+           (lident_t ~loc "a_put",
+            let' ~loc Nonrecursive (pvar ~loc "%v")
+                 (apply ~loc (dot ~loc ["%M"; "unpack"]) [evar ~loc "%v"]) (Option.get put)
+            |> fun_ ~loc "%v" |> fun_m ~loc "%M")] None], lets, Opaque)
     | { ptyp_desc = Ptyp_arrow _; ptyp_loc = loc; _ } ->
-        (eerr_ma ~loc "cannot marshal function types", lets)
+        (eerr_ma ~loc "cannot marshal function types", lets, Opaque)
     | { ptyp_desc = Ptyp_object _; ptyp_loc = loc; _ } ->
-        (eerr_ma ~loc "cannot marshal object types", lets)
+        (eerr_ma ~loc "cannot marshal object types", lets, Opaque)
     | { ptyp_desc = Ptyp_class _; ptyp_loc = loc; _ } ->
-        (eerr_ma ~loc "cannot marshal class types", lets)
+        (eerr_ma ~loc "cannot marshal class types", lets, Opaque)
     | { ptyp_desc = Ptyp_package _; ptyp_loc = loc; _ } ->
-        (eerr_ma ~loc "cannot marshal packages", lets)
+        (eerr_ma ~loc "cannot marshal packages", lets, Opaque)
     | { ptyp_desc = Ptyp_extension _; ptyp_loc = loc; _ } ->
-        (eerr_ma ~loc "cannot marshal extension nodes", lets)
-    | { ptyp_loc = loc; _ } -> (eerr_ma ~loc "does not know what to do with this", lets) in
-  let (e, lets) = expr_of_core_type_rec [] t in
-  List.fold_right (@@) lets e
+        (eerr_ma ~loc "cannot marshal extension nodes", lets, Opaque)
+    | { ptyp_loc = loc; _ } ->
+        (eerr_ma ~loc "does not know what to do with this", lets, Opaque) in
+  let (e, (lets_v, lets_t), _) = expr_of_core_type_rec ([], []) Zero t in
+  let e = List.fold_right (@@) lets_v e in
+  match lets_t with
+  | [] -> e
+  | l -> pexp_letmodule ~loc:Location.none (Some "$M" |> Loc.make ~loc:Location.none)
+                        (pmod_structure ~loc:Location.none l) e
 
 (** Wrap get cases *)
 let wrap_get ~loc cases =
@@ -248,7 +340,15 @@ let process_decl ({ ptype_attributes; ptype_loc = loc; _ } as decl) =
                 |> fun_ ~loc "%v" |> fun_m ~loc "%M")] None] in
             (decl, alt)
         | Ptype_open -> (decl, eerr_ma ~loc "cannot marshal extensible types")
-        | Ptype_abstract -> (decl, Option.get ptype_manifest |> expr_of_core_type)
+        | Ptype_abstract ->
+            (* Explicit polymorphic type declarations can be used for the sole purpose of defining a
+               type witness, so said type may end up unused *)
+            let manifest = Option.get ptype_manifest in
+            let decl = match manifest with
+              | { ptyp_desc = Ptyp_variant _; _ } ->
+                  { decl with ptype_attributes = ignore_warn ~loc 34::decl.ptype_attributes }
+              | _ -> decl in
+            (decl, Option.get ptype_manifest |> expr_of_core_type)
         | Ptype_record l ->
             let base_record = if List.length l = 1 then None else Some (evar ~loc "_%r") in
             let (fds, get, put, def, l) =

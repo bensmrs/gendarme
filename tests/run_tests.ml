@@ -955,6 +955,410 @@ let test_wrappers_yaml () =
   check string "M3.t>" "- 1\n- 2\n- 3\n- 5\n- 8\n" M4.([%encode.Yaml] ~v:v3 M3.t);
   check bool "M3.t<" true M4.([%decode.Yaml] ~v:"[1,2,3,5,8]" M3.t |> M3.equal v3)
 
+(** This module defines interesting cases to check polymorphic variant marshalling *)
+module M5' (Gendarme_json : JSON) (Gendarme_toml : TOML) = struct
+  include Gendarme_json.Prelude
+  include Gendarme_toml.Prelude
+  module M1 = M1' (Gendarme_json) (Gendarme_toml)
+  type t1 = [`Foo | `Bar of int] [@@marshal]
+  let v1 = `Foo
+  let v1' = `Bar 42
+  type t2 = [`foo | `bar of int * string] [@@marshal]
+  let v2 = `foo
+  let v2' = `bar (42, "bar")
+  type t3 = [`Foo of t3 list | `Bar of M1.t5] [@@marshal]
+  let v3 = `Foo [`Foo []]
+  let v3' = `Bar { M1.t5_foo = 42; t5_bar = (12, "foo") }
+  type 'a t4 = [t1 | `Baz of 'a] [@@marshal]
+  let v4 = `Baz 1
+  let v4' = `Baz "test"
+  type t5 = [t2 | string t4 | `Qux] [@@marshal]
+  let v5 = `Qux
+  type t6 = [t1 as 'a | `Baz of 'a] [@@marshal]
+  let v6 = `Baz `Foo
+  type t7 = [([`Foo | `Bar] as 'a) | `Baz of 'a | 'a | 'a] [@@marshal]
+  type t8 = [`Foo of ([`Bar | `Baz] as 'a) | 'a] [@@marshal]
+  let v8 = `Foo `Bar
+  let v8' = `Bar
+  type t9 = [[[`Foo] | `Bar] | `Baz] [@@marshal]
+  let v9 = `Baz
+end
+
+module M5 = M5' (Gendarme_yojson) (Gendarme_otoml)
+
+(** A few polymorphic variant tests with CBOR *)
+let test_polymorphic_variants_cbor () =
+  check string "t1 1>" "cFoo" M5.([%encode.Cbor] ~v:v1 t1);
+  check string "t1 2>" "\130cBar\024*" M5.([%encode.Cbor] ~v:v1' t1);
+  check bool "t1 1<" true M5.([%decode.Cbor] ~v:"cFoo" t1 = v1);
+  check bool "t1 2<" true M5.([%decode.Cbor] ~v:"\130cBar\024*" t1 = v1');
+  check string "t2 1>" "cfoo" M5.([%encode.Cbor] ~v:v2 t2);
+  check string "t2 2>" "\131cbar\024*cbar" M5.([%encode.Cbor] ~v:v2' t2);
+  check bool "t2 1<" true M5.([%decode.Cbor] ~v:"cfoo" t2 = v2);
+  check bool "t2 2<" true M5.([%decode.Cbor] ~v:"\131cbar\024*cbar" t2 = v2');
+  check string "t3 1>" "\130cFoo\129\130cFoo\128" M5.([%encode.Cbor] ~v:v3 t3);
+  check string "t3 2>" "\130cBar\162cfoo\024*cbar\130\012cfoo" M5.([%encode.Cbor] ~v:v3' t3);
+  check bool "t3 1<" true M5.([%decode.Cbor] ~v:"\130cFoo\129\130cFoo\128" t3 = v3);
+  check bool "t3 2<" true M5.([%decode.Cbor] ~v:"\130cBar\162cfoo\024*cbar\130\012cfoo" t3 = v3');
+  check string "t4 1>" "cFoo" M5.([%encode.Cbor] ~v:v1 (t4 Gendarme.int));
+  check string "t4 2>" "\130cBar\024*" M5.([%encode.Cbor] ~v:v1' (t4 Gendarme.int));
+  check string "t4 3>" "\130cBaz\001" M5.([%encode.Cbor] ~v:v4 (t4 Gendarme.int));
+  check string "t4 4>" "\130cBazdtest" M5.([%encode.Cbor] ~v:v4' (t4 Gendarme.string));
+  check bool "t4 1<" true M5.([%decode.Cbor] ~v:"cFoo" (t4 Gendarme.int) = v1);
+  check bool "t4 2<" true M5.([%decode.Cbor] ~v:"\130cBar\024*" (t4 Gendarme.int) = v1');
+  check bool "t4 3<" true M5.([%decode.Cbor] ~v:"\130cBaz\001" (t4 Gendarme.int) = v4);
+  check bool "t4 4<" true M5.([%decode.Cbor] ~v:"\130cBazdtest" (t4 Gendarme.string) = v4');
+  check string "t5 1>" "cFoo" M5.([%encode.Cbor] ~v:v1 t5);
+  check string "t5 2>" "cfoo" M5.([%encode.Cbor] ~v:v2 t5);
+  check string "t5 3>" "\130cBazdtest" M5.([%encode.Cbor] ~v:v4' t5);
+  check string "t5 4>" "cQux" M5.([%encode.Cbor] ~v:v5 t5);
+  check bool "t5 1<" true M5.([%decode.Cbor] ~v:"cFoo" t5 = v1);
+  check bool "t5 2<" true M5.([%decode.Cbor] ~v:"cfoo" t5 = v2);
+  check bool "t5 3<" true M5.([%decode.Cbor] ~v:"\130cBazdtest" t5 = v4');
+  check bool "t5 4<" true M5.([%decode.Cbor] ~v:"cQux" t5 = v5);
+  check string "t6 1>" "cFoo" M5.([%encode.Cbor] ~v:v1 t6);
+  check string "t6 2>" "\130cBazcFoo" M5.([%encode.Cbor] ~v:v6 t6);
+  check bool "t6 1<" true M5.([%decode.Cbor] ~v:"cFoo" t6 = v1);
+  check bool "t6 2<" true M5.([%decode.Cbor] ~v:"\130cBazcFoo" t6 = v6);
+  check string "t7 1>" "cFoo" M5.([%encode.Cbor] ~v:v1 t7);
+  check string "t7 2>" "\130cBazcFoo" M5.([%encode.Cbor] ~v:v6 t7);
+  check bool "t7 1<" true M5.([%decode.Cbor] ~v:"cFoo" t7 = v1);
+  check bool "t7 2<" true M5.([%decode.Cbor] ~v:"\130cBazcFoo" t7 = v6);
+  check string "t8 1>" "\130cFoocBar" M5.([%encode.Cbor] ~v:v8 t8);
+  check string "t8 2>" "cBar" M5.([%encode.Cbor] ~v:v8' t8);
+  check bool "t8 1<" true M5.([%decode.Cbor] ~v:"\130cFoocBar" t8 = v8);
+  check bool "t8 2<" true M5.([%decode.Cbor] ~v:"cBar" t8 = v8');
+  check string "t9 1>" "cFoo" M5.([%encode.Cbor] ~v:v1 t9);
+  check string "t9 2>" "cBar" M5.([%encode.Cbor] ~v:v8' t9);
+  check string "t9 3>" "cBaz" M5.([%encode.Cbor] ~v:v9 t9);
+  check bool "t9 1<" true M5.([%decode.Cbor] ~v:"cFoo" t9 = v1);
+  check bool "t9 2<" true M5.([%decode.Cbor] ~v:"cBar" t9 = v8');
+  check bool "t9 3<" true M5.([%decode.Cbor] ~v:"cBaz" t9 = v9)
+
+(** A few polymorphic variant tests with CSV<> *)
+let test_polymorphic_variants_csv () =
+  check string "t1 1>" "Foo\n" M5.([%encode.Csv] ~v:v1 t1);
+  check string "t1 2>" "Bar,42\n" M5.([%encode.Csv] ~v:v1' t1);
+  check bool "t1 1<" true M5.([%decode.Csv] ~v:"Foo" t1 = v1);
+  check bool "t1 2<" true M5.([%decode.Csv] ~v:"Bar,42" t1 = v1');
+  check string "t2 1>" "foo\n" M5.([%encode.Csv] ~v:v2 t2);
+  check string "t2 2>" "bar,42,bar\n" M5.([%encode.Csv] ~v:v2' t2);
+  check bool "t2 1<" true M5.([%decode.Csv] ~v:"foo" t2 = v2);
+  check bool "t2 2<" true M5.([%decode.Csv] ~v:"bar,42,bar" t2 = v2');
+  (* [t3] tests are a type error in the modular CSV encoder *)
+  check string "t4 1>" "Foo\n" M5.([%encode.Csv] ~v:v1 (t4 Gendarme.int));
+  check string "t4 2>" "Bar,42\n" M5.([%encode.Csv] ~v:v1' (t4 Gendarme.int));
+  check string "t4 3>" "Baz,1\n" M5.([%encode.Csv] ~v:v4 (t4 Gendarme.int));
+  check string "t4 4>" "Baz,test\n" M5.([%encode.Csv] ~v:v4' (t4 Gendarme.string));
+  check bool "t4 1<" true M5.([%decode.Csv] ~v:"Foo" (t4 Gendarme.int) = v1);
+  check bool "t4 2<" true M5.([%decode.Csv] ~v:"Bar,42" (t4 Gendarme.int) = v1');
+  check bool "t4 3<" true M5.([%decode.Csv] ~v:"Baz,1" (t4 Gendarme.int) = v4);
+  check bool "t4 4<" true M5.([%decode.Csv] ~v:"Baz,test" (t4 Gendarme.string) = v4');
+  check string "t5 1>" "Foo\n" M5.([%encode.Csv] ~v:v1 t5);
+  check string "t5 2>" "foo\n" M5.([%encode.Csv] ~v:v2 t5);
+  check string "t5 3>" "Baz,test\n" M5.([%encode.Csv] ~v:v4' t5);
+  check string "t5 4>" "Qux\n" M5.([%encode.Csv] ~v:v5 t5);
+  check bool "t5 1<" true M5.([%decode.Csv] ~v:"Foo" t5 = v1);
+  check bool "t5 2<" true M5.([%decode.Csv] ~v:"foo" t5 = v2);
+  check bool "t5 3<" true M5.([%decode.Csv] ~v:"Baz,test" t5 = v4');
+  check bool "t5 4<" true M5.([%decode.Csv] ~v:"Qux" t5 = v5);
+  check string "t6 1>" "Foo\n" M5.([%encode.Csv] ~v:v1 t6);
+  check string "t6 2>" "Baz,Foo\n" M5.([%encode.Csv] ~v:v6 t6);
+  check bool "t6 1<" true M5.([%decode.Csv] ~v:"Foo" t6 = v1);
+  check bool "t6 2<" true M5.([%decode.Csv] ~v:"Baz,Foo" t6 = v6);
+  check string "t7 1>" "Foo\n" M5.([%encode.Csv] ~v:v1 t7);
+  check string "t7 2>" "Baz,Foo\n" M5.([%encode.Csv] ~v:v6 t7);
+  check bool "t7 1<" true M5.([%decode.Csv] ~v:"Foo" t7 = v1);
+  check bool "t7 2<" true M5.([%decode.Csv] ~v:"Baz,Foo" t7 = v6);
+  check string "t8 1>" "Foo,Bar\n" M5.([%encode.Csv] ~v:v8 t8);
+  check string "t8 2>" "Bar\n" M5.([%encode.Csv] ~v:v8' t8);
+  check bool "t8 1<" true M5.([%decode.Csv] ~v:"Foo,Bar" t8 = v8);
+  check bool "t8 2<" true M5.([%decode.Csv] ~v:"Bar" t8 = v8');
+  check string "t9 1>" "Foo\n" M5.([%encode.Csv] ~v:v1 t9);
+  check string "t9 2>" "Bar\n" M5.([%encode.Csv] ~v:v8' t9);
+  check string "t9 3>" "Baz\n" M5.([%encode.Csv] ~v:v9 t9);
+  check bool "t9 1<" true M5.([%decode.Csv] ~v:"Foo" t9 = v1);
+  check bool "t9 2<" true M5.([%decode.Csv] ~v:"Bar" t9 = v8');
+  check bool "t9 3<" true M5.([%decode.Csv] ~v:"Baz" t9 = v9)
+
+(** A few polymorphic variant tests with CSV<JSON> *)
+let test_polymorphic_variants_csv_json () =
+  check string "t1 1>" "Foo\n" M5.([%encode.Csv.Json] ~v:v1 t1);
+  check string "t1 2>" "Bar,42\n" M5.([%encode.Csv.Json] ~v:v1' t1);
+  check bool "t1 1<" true M5.([%decode.Csv.Json] ~v:"Foo" t1 = v1);
+  check bool "t1 2<" true M5.([%decode.Csv.Json] ~v:"Bar,42" t1 = v1');
+  check string "t2 1>" "foo\n" M5.([%encode.Csv.Json] ~v:v2 t2);
+  check string "t2 2>" "bar,42,bar\n" M5.([%encode.Csv.Json] ~v:v2' t2);
+  check bool "t2 1<" true M5.([%decode.Csv.Json] ~v:"foo" t2 = v2);
+  check bool "t2 2<" true M5.([%decode.Csv.Json] ~v:"bar,42,bar" t2 = v2');
+  check string "t3 1>" "Foo,\"[[\"\"Foo\"\",[]]]\"\n" M5.([%encode.Csv.Json] ~v:v3 t3);
+  M5.([%encode.Csv.Json] ~v:v3' t3)
+  |> check string "t3 2>" "Bar,\"{\"\"foo\"\":42,\"\"bar\"\":[12,\"\"foo\"\"]}\"\n";
+  check bool "t3 1<" true M5.([%decode.Csv.Json] ~v:"Foo,\"[[\"\"Foo\"\",[]]]\"" t3 = v3);
+  M5.([%decode.Csv.Json] ~v:"Bar,\"{\"\"foo\"\":42,\"\"bar\"\":[12,\"\"foo\"\"]}\"" t3 = v3')
+  |> check bool "t3 2<" true;
+  check string "t4 1>" "Foo\n" M5.([%encode.Csv.Json] ~v:v1 (t4 Gendarme.int));
+  check string "t4 2>" "Bar,42\n" M5.([%encode.Csv.Json] ~v:v1' (t4 Gendarme.int));
+  check string "t4 3>" "Baz,1\n" M5.([%encode.Csv.Json] ~v:v4 (t4 Gendarme.int));
+  check string "t4 4>" "Baz,test\n" M5.([%encode.Csv.Json] ~v:v4' (t4 Gendarme.string));
+  check bool "t4 1<" true M5.([%decode.Csv.Json] ~v:"Foo" (t4 Gendarme.int) = v1);
+  check bool "t4 2<" true M5.([%decode.Csv.Json] ~v:"Bar,42" (t4 Gendarme.int) = v1');
+  check bool "t4 3<" true M5.([%decode.Csv.Json] ~v:"Baz,1" (t4 Gendarme.int) = v4);
+  check bool "t4 4<" true M5.([%decode.Csv.Json] ~v:"Baz,test" (t4 Gendarme.string) = v4');
+  check string "t5 1>" "Foo\n" M5.([%encode.Csv.Json] ~v:v1 t5);
+  check string "t5 2>" "foo\n" M5.([%encode.Csv.Json] ~v:v2 t5);
+  check string "t5 3>" "Baz,test\n" M5.([%encode.Csv.Json] ~v:v4' t5);
+  check string "t5 4>" "Qux\n" M5.([%encode.Csv.Json] ~v:v5 t5);
+  check bool "t5 1<" true M5.([%decode.Csv.Json] ~v:"Foo" t5 = v1);
+  check bool "t5 2<" true M5.([%decode.Csv.Json] ~v:"foo" t5 = v2);
+  check bool "t5 3<" true M5.([%decode.Csv.Json] ~v:"Baz,test" t5 = v4');
+  check bool "t5 4<" true M5.([%decode.Csv.Json] ~v:"Qux" t5 = v5);
+  check string "t6 1>" "Foo\n" M5.([%encode.Csv.Json] ~v:v1 t6);
+  check string "t6 2>" "Baz,Foo\n" M5.([%encode.Csv.Json] ~v:v6 t6);
+  check bool "t6 1<" true M5.([%decode.Csv.Json] ~v:"Foo" t6 = v1);
+  check bool "t6 2<" true M5.([%decode.Csv.Json] ~v:"Baz,Foo" t6 = v6);
+  check string "t7 1>" "Foo\n" M5.([%encode.Csv.Json] ~v:v1 t7);
+  check string "t7 2>" "Baz,Foo\n" M5.([%encode.Csv.Json] ~v:v6 t7);
+  check bool "t7 1<" true M5.([%decode.Csv.Json] ~v:"Foo" t7 = v1);
+  check bool "t7 2<" true M5.([%decode.Csv.Json] ~v:"Baz,Foo" t7 = v6);
+  check string "t8 1>" "Foo,Bar\n" M5.([%encode.Csv.Json] ~v:v8 t8);
+  check string "t8 2>" "Bar\n" M5.([%encode.Csv.Json] ~v:v8' t8);
+  check bool "t8 1<" true M5.([%decode.Csv.Json] ~v:"Foo,Bar" t8 = v8);
+  check bool "t8 2<" true M5.([%decode.Csv.Json] ~v:"Bar" t8 = v8');
+  check string "t9 1>" "Foo\n" M5.([%encode.Csv.Json] ~v:v1 t9);
+  check string "t9 2>" "Bar\n" M5.([%encode.Csv.Json] ~v:v8' t9);
+  check string "t9 3>" "Baz\n" M5.([%encode.Csv.Json] ~v:v9 t9);
+  check bool "t9 1<" true M5.([%decode.Csv.Json] ~v:"Foo" t9 = v1);
+  check bool "t9 2<" true M5.([%decode.Csv.Json] ~v:"Bar" t9 = v8');
+  check bool "t9 3<" true M5.([%decode.Csv.Json] ~v:"Baz" t9 = v9)
+
+(** A few polymorphic variant tests with JSON *)
+let test_polymorphic_variants_json (module Gendarme_json : JSON) () =
+  let module M5 = M5' (Gendarme_json) (Gendarme_otoml) in
+  check string "t1 1>" "\"Foo\"" M5.([%encode.Json] ~v:v1 t1);
+  check string "t1 2>" "[\"Bar\",42]" M5.([%encode.Json] ~v:v1' t1);
+  check bool "t1 1<" true M5.([%decode.Json] ~v:"\"Foo\"" t1 = v1);
+  check bool "t1 2<" true M5.([%decode.Json] ~v:"[\"Bar\",42]" t1 = v1');
+  check string "t2 1>" "\"foo\"" M5.([%encode.Json] ~v:v2 t2);
+  check string "t2 2>" "[\"bar\",42,\"bar\"]" M5.([%encode.Json] ~v:v2' t2);
+  check bool "t2 1<" true M5.([%decode.Json] ~v:"\"foo\"" t2 = v2);
+  check bool "t2 2<" true M5.([%decode.Json] ~v:"[\"bar\",42,\"bar\"]" t2 = v2');
+  check string "t3 1>" "[\"Foo\",[[\"Foo\",[]]]]" M5.([%encode.Json] ~v:v3 t3);
+  check string "t3 2>" "[\"Bar\",{\"foo\":42,\"bar\":[12,\"foo\"]}]" M5.([%encode.Json] ~v:v3' t3);
+  check bool "t3 1<" true M5.([%decode.Json] ~v:"[\"Foo\",[[\"Foo\",[]]]]" t3 = v3);
+  M5.([%decode.Json] ~v:"[\"Bar\",{\"foo\":42,\"bar\":[12,\"foo\"]}]" t3 = v3')
+  |> check bool "t3 2<" true;
+  check string "t4 1>" "\"Foo\"" M5.([%encode.Json] ~v:v1 (t4 Gendarme.int));
+  check string "t4 2>" "[\"Bar\",42]" M5.([%encode.Json] ~v:v1' (t4 Gendarme.int));
+  check string "t4 3>" "[\"Baz\",1]" M5.([%encode.Json] ~v:v4 (t4 Gendarme.int));
+  check string "t4 4>" "[\"Baz\",\"test\"]" M5.([%encode.Json] ~v:v4' (t4 Gendarme.string));
+  check bool "t4 1<" true M5.([%decode.Json] ~v:"\"Foo\"" (t4 Gendarme.int) = v1);
+  check bool "t4 2<" true M5.([%decode.Json] ~v:"[\"Bar\",42]" (t4 Gendarme.int) = v1');
+  check bool "t4 3<" true M5.([%decode.Json] ~v:"[\"Baz\",1]" (t4 Gendarme.int) = v4);
+  check bool "t4 4<" true M5.([%decode.Json] ~v:"[\"Baz\",\"test\"]" (t4 Gendarme.string) = v4');
+  check string "t5 1>" "\"Foo\"" M5.([%encode.Json] ~v:v1 t5);
+  check string "t5 2>" "\"foo\"" M5.([%encode.Json] ~v:v2 t5);
+  check string "t5 3>" "[\"Baz\",\"test\"]" M5.([%encode.Json] ~v:v4' t5);
+  check string "t5 4>" "\"Qux\"" M5.([%encode.Json] ~v:v5 t5);
+  check bool "t5 1<" true M5.([%decode.Json] ~v:"\"Foo\"" t5 = v1);
+  check bool "t5 2<" true M5.([%decode.Json] ~v:"\"foo\"" t5 = v2);
+  check bool "t5 3<" true M5.([%decode.Json] ~v:"[\"Baz\",\"test\"]" t5 = v4');
+  check bool "t5 4<" true M5.([%decode.Json] ~v:"\"Qux\"" t5 = v5);
+  check string "t6 1>" "\"Foo\"" M5.([%encode.Json] ~v:v1 t6);
+  check string "t6 2>" "[\"Baz\",\"Foo\"]" M5.([%encode.Json] ~v:v6 t6);
+  check bool "t6 1<" true M5.([%decode.Json] ~v:"\"Foo\"" t6 = v1);
+  check bool "t6 2<" true M5.([%decode.Json] ~v:"[\"Baz\",\"Foo\"]" t6 = v6);
+  check string "t7 1>" "\"Foo\"" M5.([%encode.Json] ~v:v1 t7);
+  check string "t7 2>" "[\"Baz\",\"Foo\"]" M5.([%encode.Json] ~v:v6 t7);
+  check bool "t7 1<" true M5.([%decode.Json] ~v:"\"Foo\"" t7 = v1);
+  check bool "t7 2<" true M5.([%decode.Json] ~v:"[\"Baz\",\"Foo\"]" t7 = v6);
+  check string "t8 1>" "[\"Foo\",\"Bar\"]" M5.([%encode.Json] ~v:v8 t8);
+  check string "t8 2>" "\"Bar\"" M5.([%encode.Json] ~v:v8' t8);
+  check bool "t8 1<" true M5.([%decode.Json] ~v:"[\"Foo\",\"Bar\"]" t8 = v8);
+  check bool "t8 2<" true M5.([%decode.Json] ~v:"\"Bar\"" t8 = v8');
+  check string "t9 1>" "\"Foo\"" M5.([%encode.Json] ~v:v1 t9);
+  check string "t9 2>" "\"Bar\"" M5.([%encode.Json] ~v:v8' t9);
+  check string "t9 3>" "\"Baz\"" M5.([%encode.Json] ~v:v9 t9);
+  check bool "t9 1<" true M5.([%decode.Json] ~v:"\"Foo\"" t9 = v1);
+  check bool "t9 2<" true M5.([%decode.Json] ~v:"\"Bar\"" t9 = v8');
+  check bool "t9 3<" true M5.([%decode.Json] ~v:"\"Baz\"" t9 = v9)
+
+(** A few polymorphic variant tests with MessagePack *)
+let test_polymorphic_variants_msgpack () =
+  check string "t1 1>" "\163Foo" M5.([%encode.Msgpack] ~v:v1 t1);
+  check string "t1 2>" "\146\163Bar*" M5.([%encode.Msgpack] ~v:v1' t1);
+  check bool "t1 1<" true M5.([%decode.Msgpack] ~v:"\163Foo" t1 = v1);
+  check bool "t1 2<" true M5.([%decode.Msgpack] ~v:"\146\163Bar*" t1 = v1');
+  check string "t2 1>" "\163foo" M5.([%encode.Msgpack] ~v:v2 t2);
+  check string "t2 2>" "\147\163bar*\163bar" M5.([%encode.Msgpack] ~v:v2' t2);
+  check bool "t2 1<" true M5.([%decode.Msgpack] ~v:"\163foo" t2 = v2);
+  check bool "t2 2<" true M5.([%decode.Msgpack] ~v:"\147\163bar*\163bar" t2 = v2');
+  check string "t3 1>" "\146\163Foo\145\146\163Foo\144" M5.([%encode.Msgpack] ~v:v3 t3);
+  M5.([%encode.Msgpack] ~v:v3' t3)
+  |> check string "t3 2>" "\146\163Bar\130\163foo*\163bar\146\012\163foo";
+  check bool "t3 1<" true M5.([%decode.Msgpack] ~v:"\146\163Foo\145\146\163Foo\144" t3 = v3);
+  M5.([%decode.Msgpack] ~v:"\146\163Bar\130\163foo*\163bar\146\012\163foo" t3 = v3')
+  |> check bool "t3 2<" true;
+  check string "t4 1>" "\163Foo" M5.([%encode.Msgpack] ~v:v1 (t4 Gendarme.int));
+  check string "t4 2>" "\146\163Bar*" M5.([%encode.Msgpack] ~v:v1' (t4 Gendarme.int));
+  check string "t4 3>" "\146\163Baz\001" M5.([%encode.Msgpack] ~v:v4 (t4 Gendarme.int));
+  check string "t4 4>" "\146\163Baz\164test" M5.([%encode.Msgpack] ~v:v4' (t4 Gendarme.string));
+  check bool "t4 1<" true M5.([%decode.Msgpack] ~v:"\163Foo" (t4 Gendarme.int) = v1);
+  check bool "t4 2<" true M5.([%decode.Msgpack] ~v:"\146\163Bar*" (t4 Gendarme.int) = v1');
+  check bool "t4 3<" true M5.([%decode.Msgpack] ~v:"\146\163Baz\001" (t4 Gendarme.int) = v4);
+  M5.([%decode.Msgpack] ~v:"\146\163Baz\164test" (t4 Gendarme.string) = v4')
+  |> check bool "t4 4<" true;
+  check string "t5 1>" "\163Foo" M5.([%encode.Msgpack] ~v:v1 t5);
+  check string "t5 2>" "\163foo" M5.([%encode.Msgpack] ~v:v2 t5);
+  check string "t5 3>" "\146\163Baz\164test" M5.([%encode.Msgpack] ~v:v4' t5);
+  check string "t5 4>" "\163Qux" M5.([%encode.Msgpack] ~v:v5 t5);
+  check bool "t5 1<" true M5.([%decode.Msgpack] ~v:"\163Foo" t5 = v1);
+  check bool "t5 2<" true M5.([%decode.Msgpack] ~v:"\163foo" t5 = v2);
+  check bool "t5 3<" true M5.([%decode.Msgpack] ~v:"\146\163Baz\164test" t5 = v4');
+  check bool "t5 4<" true M5.([%decode.Msgpack] ~v:"\163Qux" t5 = v5);
+  check string "t6 1>" "\163Foo" M5.([%encode.Msgpack] ~v:v1 t6);
+  check string "t6 2>" "\146\163Baz\163Foo" M5.([%encode.Msgpack] ~v:v6 t6);
+  check bool "t6 1<" true M5.([%decode.Msgpack] ~v:"\163Foo" t6 = v1);
+  check bool "t6 2<" true M5.([%decode.Msgpack] ~v:"\146\163Baz\163Foo" t6 = v6);
+  check string "t7 1>" "\163Foo" M5.([%encode.Msgpack] ~v:v1 t7);
+  check string "t7 2>" "\146\163Baz\163Foo" M5.([%encode.Msgpack] ~v:v6 t7);
+  check bool "t7 1<" true M5.([%decode.Msgpack] ~v:"\163Foo" t7 = v1);
+  check bool "t7 2<" true M5.([%decode.Msgpack] ~v:"\146\163Baz\163Foo" t7 = v6);
+  check string "t8 1>" "\146\163Foo\163Bar" M5.([%encode.Msgpack] ~v:v8 t8);
+  check string "t8 2>" "\163Bar" M5.([%encode.Msgpack] ~v:v8' t8);
+  check bool "t8 1<" true M5.([%decode.Msgpack] ~v:"\146\163Foo\163Bar" t8 = v8);
+  check bool "t8 2<" true M5.([%decode.Msgpack] ~v:"\163Bar" t8 = v8');
+  check string "t9 1>" "\163Foo" M5.([%encode.Msgpack] ~v:v1 t9);
+  check string "t9 2>" "\163Bar" M5.([%encode.Msgpack] ~v:v8' t9);
+  check string "t9 3>" "\163Baz" M5.([%encode.Msgpack] ~v:v9 t9);
+  check bool "t9 1<" true M5.([%decode.Msgpack] ~v:"\163Foo" t9 = v1);
+  check bool "t9 2<" true M5.([%decode.Msgpack] ~v:"\163Bar" t9 = v8');
+  check bool "t9 3<" true M5.([%decode.Msgpack] ~v:"\163Baz" t9 = v9)
+
+(** A few polymorphic variant tests with TOML *)
+let test_polymorphic_variants_toml ((module Gendarme_toml : TOML) as m) () =
+  let module M5 = M5' (Gendarme_yojson) (Gendarme_toml) in
+  check string "t1 1>" "__value = \"Foo\"\n" M5.([%encode.Toml] ~v:v1 t1);
+  let v = if m == toml_toml then "__value = [[\"Bar\"], [42]]\n"
+                            else "__value = [\"Bar\", 42]\n" in
+  check string "t1 2>" v M5.([%encode.Toml] ~v:v1' t1);
+  check bool "t1 1<" true M5.([%decode.Toml] ~v:"__value = \"Foo\"\n" t1 = v1);
+  check bool "t1 2<" true M5.([%decode.Toml] ~v t1 = v1');
+  check string "t2 1>" "__value = \"foo\"\n" M5.([%encode.Toml] ~v:v2 t2);
+  let v = if m == toml_toml then "__value = [[\"bar\"], [42], [\"bar\"]]\n"
+                            else "__value = [\"bar\", 42, \"bar\"]\n" in
+  check string "t2 2>" v M5.([%encode.Toml] ~v:v2' t2);
+  check bool "t2 1<" true M5.([%decode.Toml] ~v:"__value = \"foo\"\n" t2 = v2);
+  check bool "t2 2<" true M5.([%decode.Toml] ~v t2 = v2');
+  let v = if m == toml_toml then "__value = [[\"Foo\"], [[[[\"Foo\"], [[]]]]]]\n"
+                            else "__value = [\"Foo\", [[\"Foo\", []]]]\n" in
+  check string "t3 1>" v M5.([%encode.Toml] ~v:v3 t3);
+  check bool "t3 1<" true M5.([%decode.Toml] ~v t3 = v3);
+  (* An implementation bug in the Toml library prevents us to perform the [t3 2] tests *)
+  if m != toml_toml then begin
+    check string "t3 2>" "__value = [\"Bar\", {foo = 42, bar = [12, \"foo\"]}]\n" M5.([%encode.Toml] ~v:v3' t3);
+    M5.([%decode.Toml] ~v:"__value = [\"Bar\", {foo = 42, bar = [12, \"foo\"]}]\n" t3 = v3')
+    |> check bool "t3 2<" true
+  end;
+  check string "t4 1>" "__value = \"Foo\"\n" M5.([%encode.Toml] ~v:v1 (t4 Gendarme.int));
+  let v = if m == toml_toml then "__value = [[\"Bar\"], [42]]\n" else "__value = [\"Bar\", 42]\n" in
+  let v' = if m == toml_toml then "__value = [[\"Baz\"], [1]]\n" else "__value = [\"Baz\", 1]\n" in
+  let v'' = if m == toml_toml then "__value = [[\"Baz\"], [\"test\"]]\n"
+                              else "__value = [\"Baz\", \"test\"]\n" in
+  check string "t4 2>" v M5.([%encode.Toml] ~v:v1' (t4 Gendarme.int));
+  check string "t4 3>" v' M5.([%encode.Toml] ~v:v4 (t4 Gendarme.int));
+  check string "t4 4>" v'' M5.([%encode.Toml] ~v:v4' (t4 Gendarme.string));
+  check bool "t4 1<" true M5.([%decode.Toml] ~v:"__value = \"Foo\"\n" (t4 Gendarme.int) = v1);
+  check bool "t4 2<" true M5.([%decode.Toml] ~v (t4 Gendarme.int) = v1');
+  check bool "t4 3<" true M5.([%decode.Toml] ~v:v' (t4 Gendarme.int) = v4);
+  check bool "t4 4<" true M5.([%decode.Toml] ~v:v'' (t4 Gendarme.string) = v4');
+  check string "t5 1>" "__value = \"Foo\"\n" M5.([%encode.Toml] ~v:v1 t5);
+  check string "t5 2>" "__value = \"foo\"\n" M5.([%encode.Toml] ~v:v2 t5);
+  let v = if m == toml_toml then "__value = [[\"Baz\"], [\"test\"]]\n"
+                            else "__value = [\"Baz\", \"test\"]\n" in
+  check string "t5 3>" v M5.([%encode.Toml] ~v:v4' t5);
+  check string "t5 4>" "__value = \"Qux\"\n" M5.([%encode.Toml] ~v:v5 t5);
+  check bool "t5 1<" true M5.([%decode.Toml] ~v:"__value = \"Foo\"\n" t5 = v1);
+  check bool "t5 2<" true M5.([%decode.Toml] ~v:"__value = \"foo\"\n" t5 = v2);
+  check bool "t5 3<" true M5.([%decode.Toml] ~v t5 = v4');
+  check bool "t5 4<" true M5.([%decode.Toml] ~v:"__value = \"Qux\"\n" t5 = v5);
+  check string "t6 1>" "__value = \"Foo\"\n" M5.([%encode.Toml] ~v:v1 t6);
+  (* An implementation bug in the Toml library prevents us to perform the [t6 1<] and [t6 2]
+     tests *)
+  if m != toml_toml then begin
+    check bool "t6 1<" true M5.([%decode.Toml] ~v:"__value = \"Foo\"\n" t6 = v1);
+    check string "t6 2>" "__value = [\"Baz\", \"Foo\"]\n" M5.([%encode.Toml] ~v:v6 t6);
+    check bool "t6 2<" true M5.([%decode.Toml] ~v:"__value = [\"Baz\", \"Foo\"]\n" t6 = v6)
+  end;
+  check string "t7 1>" "__value = \"Foo\"\n" M5.([%encode.Toml] ~v:v1 t7);
+  (* An implementation bug in the Toml library prevents us to perform the [t7 1<], [t7 2] and [t8 1]
+     tests *)
+  if m != toml_toml then begin
+    check bool "t7 1<" true M5.([%decode.Toml] ~v:"__value = \"Foo\"\n" t7 = v1);
+    check string "t7 2>" "__value = [\"Baz\", \"Foo\"]\n" M5.([%encode.Toml] ~v:v6 t7);
+    check bool "t7 2<" true M5.([%decode.Toml] ~v:"__value = [\"Baz\", \"Foo\"]\n" t7 = v6);
+    check string "t8 1>" "__value = [\"Foo\", \"Bar\"]\n" M5.([%encode.Toml] ~v:v8 t8);
+    check bool "t8 1<" true M5.([%decode.Toml] ~v:"__value = [\"Foo\", \"Bar\"]" t8 = v8)
+  end;
+  check string "t8 2>" "__value = \"Bar\"\n" M5.([%encode.Toml] ~v:v8' t8);
+  check bool "t8 2<" true M5.([%decode.Toml] ~v:"__value = \"Bar\"\n" t8 = v8');
+  check string "t9 1>" "__value = \"Foo\"\n" M5.([%encode.Toml] ~v:v1 t9);
+  check string "t9 2>" "__value = \"Bar\"\n" M5.([%encode.Toml] ~v:v8' t9);
+  check string "t9 3>" "__value = \"Baz\"\n" M5.([%encode.Toml] ~v:v9 t9);
+  check bool "t9 1<" true M5.([%decode.Toml] ~v:"__value = \"Foo\"\n" t9 = v1);
+  check bool "t9 2<" true M5.([%decode.Toml] ~v:"__value = \"Bar\"\n" t9 = v8');
+  check bool "t9 3<" true M5.([%decode.Toml] ~v:"__value = \"Baz\"\n" t9 = v9)
+
+(** A few polymorphic variant tests with YAML *)
+let test_polymorphic_variants_yaml () =
+  check string "t1 1>" "Foo\n" M5.([%encode.Yaml] ~v:v1 t1);
+  check string "t1 2>" "- Bar\n- 42\n" M5.([%encode.Yaml] ~v:v1' t1);
+  check bool "t1 1<" true M5.([%decode.Yaml] ~v:"Foo" t1 = v1);
+  check bool "t1 2<" true M5.([%decode.Yaml] ~v:"- Bar\n- 42" t1 = v1');
+  check string "t2 1>" "foo\n" M5.([%encode.Yaml] ~v:v2 t2);
+  check string "t2 2>" "- bar\n- 42\n- bar\n" M5.([%encode.Yaml] ~v:v2' t2);
+  check bool "t2 1<" true M5.([%decode.Yaml] ~v:"foo" t2 = v2);
+  check bool "t2 2<" true M5.([%decode.Yaml] ~v:"[\"bar\",42,\"bar\"]" t2 = v2');
+  check string "t3 1>" "- Foo\n- - - Foo\n    - []\n" M5.([%encode.Yaml] ~v:v3 t3);
+  check string "t3 2>" "- Bar\n- foo: 42\n  bar:\n  - 12\n  - foo\n" M5.([%encode.Yaml] ~v:v3' t3);
+  check bool "t3 1<" true M5.([%decode.Yaml] ~v:"[\"Foo\",[[\"Foo\",[]]]]" t3 = v3);
+  M5.([%decode.Yaml] ~v:"[\"Bar\",{\"foo\":42,\"bar\":[12,\"foo\"]}]" t3 = v3')
+  |> check bool "t3 2<" true;
+  check string "t4 1>" "Foo\n" M5.([%encode.Yaml] ~v:v1 (t4 Gendarme.int));
+  check string "t4 2>" "- Bar\n- 42\n" M5.([%encode.Yaml] ~v:v1' (t4 Gendarme.int));
+  check string "t4 3>" "- Baz\n- 1\n" M5.([%encode.Yaml] ~v:v4 (t4 Gendarme.int));
+  check string "t4 4>" "- Baz\n- test\n" M5.([%encode.Yaml] ~v:v4' (t4 Gendarme.string));
+  check bool "t4 1<" true M5.([%decode.Yaml] ~v:"Foo" (t4 Gendarme.int) = v1);
+  check bool "t4 2<" true M5.([%decode.Yaml] ~v:"- Bar\n- 42" (t4 Gendarme.int) = v1');
+  check bool "t4 3<" true M5.([%decode.Yaml] ~v:"- Baz\n- 1" (t4 Gendarme.int) = v4);
+  check bool "t4 4<" true M5.([%decode.Yaml] ~v:"- Baz\n- test" (t4 Gendarme.string) = v4');
+  check string "t5 1>" "Foo\n" M5.([%encode.Yaml] ~v:v1 t5);
+  check string "t5 2>" "foo\n" M5.([%encode.Yaml] ~v:v2 t5);
+  check string "t5 3>" "- Baz\n- test\n" M5.([%encode.Yaml] ~v:v4' t5);
+  check string "t5 4>" "Qux\n" M5.([%encode.Yaml] ~v:v5 t5);
+  check bool "t5 1<" true M5.([%decode.Yaml] ~v:"Foo" t5 = v1);
+  check bool "t5 2<" true M5.([%decode.Yaml] ~v:"foo" t5 = v2);
+  check bool "t5 3<" true M5.([%decode.Yaml] ~v:"- Baz\n- test" t5 = v4');
+  check bool "t5 4<" true M5.([%decode.Yaml] ~v:"Qux" t5 = v5);
+  check string "t6 1>" "Foo\n" M5.([%encode.Yaml] ~v:v1 t6);
+  check string "t6 2>" "- Baz\n- Foo\n" M5.([%encode.Yaml] ~v:v6 t6);
+  check bool "t6 1<" true M5.([%decode.Yaml] ~v:"Foo" t6 = v1);
+  check bool "t6 2<" true M5.([%decode.Yaml] ~v:"- Baz\n- Foo" t6 = v6);
+  check string "t7 1>" "Foo\n" M5.([%encode.Yaml] ~v:v1 t7);
+  check string "t7 2>" "- Baz\n- Foo\n" M5.([%encode.Yaml] ~v:v6 t7);
+  check bool "t7 1<" true M5.([%decode.Yaml] ~v:"Foo" t7 = v1);
+  check bool "t7 2<" true M5.([%decode.Yaml] ~v:"- Baz\n- Foo" t7 = v6);
+  check string "t8 1>" "- Foo\n- Bar\n" M5.([%encode.Yaml] ~v:v8 t8);
+  check string "t8 2>" "Bar\n" M5.([%encode.Yaml] ~v:v8' t8);
+  check bool "t8 1<" true M5.([%decode.Yaml] ~v:"- Foo\n- Bar" t8 = v8);
+  check bool "t8 2<" true M5.([%decode.Yaml] ~v:"Bar" t8 = v8');
+  check string "t9 1>" "Foo\n" M5.([%encode.Yaml] ~v:v1 t9);
+  check string "t9 2>" "Bar\n" M5.([%encode.Yaml] ~v:v8' t9);
+  check string "t9 3>" "Baz\n" M5.([%encode.Yaml] ~v:v9 t9);
+  check bool "t9 1<" true M5.([%decode.Yaml] ~v:"Foo" t9 = v1);
+  check bool "t9 2<" true M5.([%decode.Yaml] ~v:"Bar" t9 = v8');
+  check bool "t9 3<" true M5.([%decode.Yaml] ~v:"Baz" t9 = v9)
+
 (** Test optional field name feature *)
 let test_no_field_name () =
   let module Gendarme_json = Gendarme_yojson in
@@ -1246,6 +1650,14 @@ let () =
       ("test_wrappers_msgpack", `Quick, test_wrappers_msgpack)::
       modularize ("test_wrappers_toml", `Quick, test_wrappers_toml) toml @
       [("test_wrappers_yaml", `Quick, test_wrappers_yaml)]);
+    ("polymorphic variants",
+      ("test_polymorphic_variants_cbor", `Quick, test_polymorphic_variants_cbor)::
+      ("test_polymorphic_variants_csv", `Quick, test_polymorphic_variants_csv)::
+      ("test_polymorphic_variants_csv_json", `Quick, test_polymorphic_variants_csv_json)::
+      modularize ("test_polymorphic_variants_json", `Quick, test_polymorphic_variants_json) json @
+      ("test_polymorphic_variants_msgpack", `Quick, test_polymorphic_variants_msgpack)::
+      modularize ("test_polymorphic_variants_toml", `Quick, test_polymorphic_variants_toml) toml @
+      [("test_polymorphic_variants_yaml", `Quick, test_polymorphic_variants_yaml)]);
     ("features", [
       ("test_no_field_name", `Quick, test_no_field_name);
       ("test_default_values", `Quick, test_default_values);

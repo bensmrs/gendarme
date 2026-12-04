@@ -28,13 +28,16 @@ let lident_t ~loc x = lident x |> Loc.make ~loc
 (** Generate a longident Loc.t from a string Loc.t *)
 let lident_t' x = lident x.txt |> Loc.make ~loc:x.loc
 
-(** Generate a dotted expression *)
-let dot ~loc l =
-  let rec dot_rec = function
+(** Generate a dotted longident Loc.t *)
+let dot_t ~loc l =
+  let rec dot_t_rec = function
     | [] -> failwith "Unreachable"
     | hd::[] -> lident hd
-    | hd::tl -> Ldot (dot_rec tl, hd) in
-  List.rev l |> dot_rec |> Loc.make ~loc |> pexp_ident ~loc
+    | hd::tl -> Ldot (dot_t_rec tl, hd) in
+  List.rev l |> dot_t_rec |> Loc.make ~loc
+
+(** Generate a dotted expression *)
+let dot ~loc l = dot_t ~loc l |> pexp_ident ~loc
 
 (** Generate a function application to unlabelled args *)
 let apply ~loc name args = List.map (fun arg -> (Nolabel, arg)) args |> pexp_apply ~loc name
@@ -48,20 +51,28 @@ let tuple_e ~loc = function
   | hd::[] -> hd
   | l -> pexp_tuple ~loc l
 
+(** Generate a construct-like expression cleverly *)
+let cstr_e ~loc f = function
+  | [] -> f None
+  | l -> Some (tuple_e ~loc l) |> f
+
 (** Generate a construct expression a bit more cleverly *)
-let construct_e ~loc name =
-  let f = pexp_construct ~loc (lident_t ~loc name) in
-  function
-    | [] -> f None
-    | l -> Some (tuple_e ~loc l) |> f
+let construct_e ~loc name = pexp_construct ~loc (lident_t ~loc name) |> cstr_e ~loc
+
+(** Generate a variant pattern a bit more cleverly *)
+let variant_e ~loc name = pexp_variant ~loc name |> cstr_e ~loc
+
+(** Generate a construct-like pattern cleverly *)
+let cstr_p ~loc f = function
+  | [] -> f None
+  | hd::[] -> Some hd |> f
+  | l -> Some (ppat_tuple ~loc l) |> f
 
 (** Generate a construct pattern a bit more cleverly *)
-let construct_p ~loc name =
-  let f = ppat_construct ~loc (lident_t ~loc name) in
-  function
-    | [] -> f None
-    | hd::[] -> Some hd |> f
-    | l -> Some (ppat_tuple ~loc l) |> f
+let construct_p ~loc name = ppat_construct ~loc (lident_t ~loc name) |> cstr_p ~loc
+
+(** Generate a variant pattern a bit more cleverly *)
+let variant_p ~loc name = ppat_variant ~loc name |> cstr_p ~loc
 
 (** Error generators *)
 let err = Location.error_extensionf "[%s] %s"
@@ -113,3 +124,8 @@ let attr_of_err ({ loc; _ }, payload) =
     | PStr [e] -> PStr [{ e with pstr_loc = loc }]
     | _ -> payload in
   attribute ~loc ~name:(Loc.make ~loc "ppwarning") ~payload
+
+(** Generate a concrete type declaration *)
+let typedecl ~loc name t =
+  type_declaration ~loc ~name:(Loc.make ~loc name) ~params:[] ~cstrs:[] ~kind:Ptype_abstract
+                   ~private_:Public ~manifest:(Some t)

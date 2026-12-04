@@ -54,7 +54,7 @@ It should be noted that recursive types are supported, thus enabling to marshal 
 | Parameterized type | `(a, b) t` | ✓ | |
 | Type variable | `'a` | ✓ | |
 | Tuple | `a * b * c` | ✓ | Tuples are supported up to arity 5. Future versions may allow arbitrary arities. |
-| Polymorphic variant | ``[`A \| `B]`` | ✗ | Future versions will allow polymorphic variants |
+| Polymorphic variant | ``[`A \| `B]`` | ✓ | Future versions may include the ability to rename tags when they are marshalled. |
 | Object | `<a: a; b: b>` | ✗ | Future versions may allow object types |
 | Function | `a -> b` | ✗ | No support planned |
 | Class | `#a` | ✗ | No support planned |
@@ -212,6 +212,8 @@ However, due to the way Gendarme is designed, inlined records are not supported 
 ```
 
 Because `ppx_marshal` cannot reasonably infer a default value for variant types, record fields of variant types must define default values.
+
+Polymorphic variants behave exactly the same.
 
 ## Customizing Gendarme’s behavior
 
