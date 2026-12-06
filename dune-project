@@ -1,6 +1,6 @@
 (lang dune 3.18)
 (name gendarme)
-(version 0.6.0)
+(version 0.7.0)
 (generate_opam_files true)
 (license MIT)
 (authors "Benjamin Somers <benjamin.somers@imt-atlantique.fr>")
@@ -110,8 +110,10 @@
  (depends
   (alcotest :with-test)
   (gendarme (= :version))
+  (gendarme-cbor (and (= :version) :with-test))
   (gendarme-csv (and (= :version) :with-test))
   (gendarme-ezjsonm (and (= :version) :with-test))
+  (gendarme-msgpack (and (= :version) :with-test))
   (gendarme-otoml (and (= :version) :with-test))
   (gendarme-to-ml (and (= :version) :with-test))
   (gendarme-yaml (and (= :version) :with-test))
