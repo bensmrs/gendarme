@@ -982,6 +982,7 @@ module M5' (Gendarme_json : JSON) (Gendarme_toml : TOML) = struct
   let v8' = `Bar
   type t9 = [[[`Foo] | `Bar] | `Baz] [@@marshal]
   let v9 = `Baz
+  type t10 = [`Foo | `Bar of t10'] [@@marshal] and t10' = [`Baz of t10] [@@marshal]
 end
 
 module M5 = M5' (Gendarme_yojson) (Gendarme_otoml)
@@ -1033,7 +1034,11 @@ let test_polymorphic_variants_cbor () =
   check string "t9 3>" "cBaz" M5.([%encode.Cbor] ~v:v9 t9);
   check bool "t9 1<" true M5.([%decode.Cbor] ~v:"cFoo" t9 = v1);
   check bool "t9 2<" true M5.([%decode.Cbor] ~v:"cBar" t9 = v8');
-  check bool "t9 3<" true M5.([%decode.Cbor] ~v:"cBaz" t9 = v9)
+  check bool "t9 3<" true M5.([%decode.Cbor] ~v:"cBaz" t9 = v9);
+  check string "t10 1>" "cFoo" M5.([%encode.Cbor] ~v:v1 t10);
+  check string "t10 2>" "\130cBazcFoo" M5.([%encode.Cbor] ~v:v6 t10');
+  check bool "t10 1<" true M5.([%decode.Cbor] ~v:"cFoo" t10 = v1);
+  check bool "t10 2<" true M5.([%decode.Cbor] ~v:"\130cBazcFoo" t10' = v6)
 
 (** A few polymorphic variant tests with CSV<> *)
 let test_polymorphic_variants_csv () =
@@ -1079,7 +1084,11 @@ let test_polymorphic_variants_csv () =
   check string "t9 3>" "Baz\n" M5.([%encode.Csv] ~v:v9 t9);
   check bool "t9 1<" true M5.([%decode.Csv] ~v:"Foo" t9 = v1);
   check bool "t9 2<" true M5.([%decode.Csv] ~v:"Bar" t9 = v8');
-  check bool "t9 3<" true M5.([%decode.Csv] ~v:"Baz" t9 = v9)
+  check bool "t9 3<" true M5.([%decode.Csv] ~v:"Baz" t9 = v9);
+  check string "t10 1>" "Foo\n" M5.([%encode.Csv] ~v:v1 t10);
+  check string "t10 2>" "Baz,Foo\n" M5.([%encode.Csv] ~v:v6 t10');
+  check bool "t10 1<" true M5.([%decode.Csv] ~v:"Foo" t10 = v1);
+  check bool "t10 2<" true M5.([%decode.Csv] ~v:"Baz,Foo" t10' = v6)
 
 (** A few polymorphic variant tests with CSV<JSON> *)
 let test_polymorphic_variants_csv_json () =
@@ -1130,7 +1139,11 @@ let test_polymorphic_variants_csv_json () =
   check string "t9 3>" "Baz\n" M5.([%encode.Csv.Json] ~v:v9 t9);
   check bool "t9 1<" true M5.([%decode.Csv.Json] ~v:"Foo" t9 = v1);
   check bool "t9 2<" true M5.([%decode.Csv.Json] ~v:"Bar" t9 = v8');
-  check bool "t9 3<" true M5.([%decode.Csv.Json] ~v:"Baz" t9 = v9)
+  check bool "t9 3<" true M5.([%decode.Csv.Json] ~v:"Baz" t9 = v9);
+  check string "t10 1>" "Foo\n" M5.([%encode.Csv.Json] ~v:v1 t10);
+  check string "t10 2>" "Baz,Foo\n" M5.([%encode.Csv.Json] ~v:v6 t10');
+  check bool "t10 1<" true M5.([%decode.Csv.Json] ~v:"Foo" t10 = v1);
+  check bool "t10 2<" true M5.([%decode.Csv.Json] ~v:"Baz,Foo" t10' = v6)
 
 (** A few polymorphic variant tests with JSON *)
 let test_polymorphic_variants_json (module Gendarme_json : JSON) () =
@@ -1181,7 +1194,11 @@ let test_polymorphic_variants_json (module Gendarme_json : JSON) () =
   check string "t9 3>" "\"Baz\"" M5.([%encode.Json] ~v:v9 t9);
   check bool "t9 1<" true M5.([%decode.Json] ~v:"\"Foo\"" t9 = v1);
   check bool "t9 2<" true M5.([%decode.Json] ~v:"\"Bar\"" t9 = v8');
-  check bool "t9 3<" true M5.([%decode.Json] ~v:"\"Baz\"" t9 = v9)
+  check bool "t9 3<" true M5.([%decode.Json] ~v:"\"Baz\"" t9 = v9);
+  check string "t10 1>" "\"Foo\"" M5.([%encode.Json] ~v:v1 t10);
+  check string "t10 2>" "[\"Baz\",\"Foo\"]" M5.([%encode.Json] ~v:v6 t10');
+  check bool "t10 1<" true M5.([%decode.Json] ~v:"\"Foo\"" t10 = v1);
+  check bool "t10 2<" true M5.([%decode.Json] ~v:"[\"Baz\",\"Foo\"]" t10' = v6)
 
 (** A few polymorphic variant tests with MessagePack *)
 let test_polymorphic_variants_msgpack () =
@@ -1233,7 +1250,11 @@ let test_polymorphic_variants_msgpack () =
   check string "t9 3>" "\163Baz" M5.([%encode.Msgpack] ~v:v9 t9);
   check bool "t9 1<" true M5.([%decode.Msgpack] ~v:"\163Foo" t9 = v1);
   check bool "t9 2<" true M5.([%decode.Msgpack] ~v:"\163Bar" t9 = v8');
-  check bool "t9 3<" true M5.([%decode.Msgpack] ~v:"\163Baz" t9 = v9)
+  check bool "t9 3<" true M5.([%decode.Msgpack] ~v:"\163Baz" t9 = v9);
+  check string "t10 1>" "\163Foo" M5.([%encode.Msgpack] ~v:v1 t10);
+  check string "t10 2>" "\146\163Baz\163Foo" M5.([%encode.Msgpack] ~v:v6 t10');
+  check bool "t10 1<" true M5.([%decode.Msgpack] ~v:"\163Foo" t10 = v1);
+  check bool "t10 2<" true M5.([%decode.Msgpack] ~v:"\146\163Baz\163Foo" t10' = v6)
 
 (** A few polymorphic variant tests with TOML *)
 let test_polymorphic_variants_toml ((module Gendarme_toml : TOML) as m) () =
@@ -1307,7 +1328,14 @@ let test_polymorphic_variants_toml ((module Gendarme_toml : TOML) as m) () =
   check string "t9 3>" "__value = \"Baz\"\n" M5.([%encode.Toml] ~v:v9 t9);
   check bool "t9 1<" true M5.([%decode.Toml] ~v:"__value = \"Foo\"\n" t9 = v1);
   check bool "t9 2<" true M5.([%decode.Toml] ~v:"__value = \"Bar\"\n" t9 = v8');
-  check bool "t9 3<" true M5.([%decode.Toml] ~v:"__value = \"Baz\"\n" t9 = v9)
+  check bool "t9 3<" true M5.([%decode.Toml] ~v:"__value = \"Baz\"\n" t9 = v9);
+  check string "t10 1>" "__value = \"Foo\"\n" M5.([%encode.Toml] ~v:v1 t10);
+  check bool "t10 1<" true M5.([%decode.Toml] ~v:"__value = \"Foo\"\n" t10 = v1);
+  (* An implementation bug in the Toml library prevents us to perform the [t10] tests *)
+  if m != toml_toml then begin
+    check string "t10 2>" "__value = [\"Baz\", \"Foo\"]\n" M5.([%encode.Toml] ~v:v6 t10');
+    check bool "t10 2<" true M5.([%decode.Toml] ~v:"__value = [\"Baz\", \"Foo\"]\n" t10' = v6)
+  end
 
 (** A few polymorphic variant tests with YAML *)
 let test_polymorphic_variants_yaml () =
@@ -1357,7 +1385,11 @@ let test_polymorphic_variants_yaml () =
   check string "t9 3>" "Baz\n" M5.([%encode.Yaml] ~v:v9 t9);
   check bool "t9 1<" true M5.([%decode.Yaml] ~v:"Foo" t9 = v1);
   check bool "t9 2<" true M5.([%decode.Yaml] ~v:"Bar" t9 = v8');
-  check bool "t9 3<" true M5.([%decode.Yaml] ~v:"Baz" t9 = v9)
+  check bool "t9 3<" true M5.([%decode.Yaml] ~v:"Baz" t9 = v9);
+  check string "t10 1>" "Foo\n" M5.([%encode.Yaml] ~v:v1 t10);
+  check string "t10 2>" "- Baz\n- Foo\n" M5.([%encode.Yaml] ~v:v6 t10');
+  check bool "t10 1<" true M5.([%decode.Yaml] ~v:"Foo" t10 = v1);
+  check bool "t10 2<" true M5.([%decode.Yaml] ~v:"- Baz\n- Foo" t10' = v6)
 
 (** Test optional field name feature *)
 let test_no_field_name () =

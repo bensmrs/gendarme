@@ -398,10 +398,11 @@ let visitor = object (self)
         let (t, v) = List.fold_left
                        (fun (t, v) decl -> let (t', v') = process_decl decl in (t @ [t'], v @ v'))
                        ([], []) decls in
+        let flag' = match decls with _::[] -> Nonrecursive | _ -> Recursive in
         begin match v with
           | [] -> [{ item with pstr_desc = Pstr_type (flag, t) }]
           | _ -> [{ item with pstr_desc = Pstr_type (flag, t) };
-                  { item with pstr_desc = Pstr_value (Nonrecursive, v) }]
+                  { item with pstr_desc = Pstr_value (flag', v) }]
         end
     | item -> [self#structure_item item]
 
