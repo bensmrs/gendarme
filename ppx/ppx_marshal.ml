@@ -213,8 +213,7 @@ let process_variant ctors =
         let rhs' = raise_ ~loc "Type_error" [] in
         let put' = pexp_match ~loc (apply_v ~loc (dot ~loc ["%M"; "unmarshal"]) (evar ~loc "%v") ty)
                      [case ~lhs ~guard ~rhs; case ~lhs:lhs' ~guard ~rhs:rhs'] in
-        let lhs = ppat_or ~loc (construct_p ~loc "Type_error" [])
-                               (construct_p ~loc "Unknown_field" [ppat_any ~loc]) in
+        let lhs = ppat_any ~loc in
         let put = match put with
         | None -> Some (pexp_try ~loc put' [case ~lhs ~guard ~rhs:rhs'])
         | Some put -> Some (pexp_try ~loc put' [case ~lhs ~guard ~rhs:put]) in
