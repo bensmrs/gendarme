@@ -43,7 +43,7 @@ It should be noted that recursive types are supported, thus enabling to marshal 
 |---|---|---|---|
 | Abstract type | `t` | ✓ | See “Supported core types” |
 | Record type | `{ a: a; b: b }` | ✓ | |
-| Variant type | `A \| B` | ✓ | Inlined records are not supported but may be in the future. Future versions may include the ability to rename constructors when they are marshalled. Empty variants are not marshallable. |
+| Variant type | `A \| B` | ✓ | Inlined records are not supported but may be in the future. Empty variants are not marshallable. |
 | Open type | `..` | ✗ | Future versions may allow open types |
 
 ### Supported core types
@@ -54,7 +54,7 @@ It should be noted that recursive types are supported, thus enabling to marshal 
 | Parameterized type | `(a, b) t` | ✓ | |
 | Type variable | `'a` | ✓ | |
 | Tuple | `a * b * c` | ✓ | Tuples are supported up to arity 5. Future versions may allow arbitrary arities. |
-| Polymorphic variant | ``[`A \| `B]`` | ✓ | Future versions may include the ability to rename tags when they are marshalled. |
+| Polymorphic variant | ``[`A \| `B]`` | ✓ | |
 | Object | `<a: a; b: b>` | ✗ | Future versions may allow object types |
 | Function | `a -> b` | ✗ | No support planned |
 | Class | `#a` | ✗ | No support planned |
@@ -202,7 +202,7 @@ Variant types are handled transparently as well:
 type t = Foo | Bar of int [@@marshal]
 ```
 
-However, due to the way Gendarme is designed, inlined records are not supported yet. Variant types are handled quite differently from other types, as they have an inherent structural inhomogeneity. This, along with some historical design decisions within the OCaml compiler, required us to resort to a few trickeries to both please the typechecker and have a consistent behavior. The (currently non-customizable) canonical marshalling of nullary constructors is their string representation, while for non-nullary constructors, it is a tuple made of the constructor string representation and its arguments:
+However, due to the way Gendarme is designed, inlined records are not supported yet. Variant types are handled quite differently from other types, as they have an inherent structural inhomogeneity. This, along with some historical design decisions within the OCaml compiler, required us to resort to a few trickeries to both please the typechecker and have a consistent behavior. The (currently not-very-customizable) canonical marshalling of nullary constructors is their string representation (overridable with `[@tag_name]`), while for non-nullary constructors, it is a tuple made of the constructor string representation (again, overridable with `[@tag_name]`) and its arguments:
 
 ```math
 \begin{aligned}
@@ -224,6 +224,8 @@ Polymorphic variants behave exactly the same.
 * `safe`, to require Gendarme annotations to be prefixed with `marshal.` (default: `false`);
 * `tag`, to provide a list of encoders to use on all the fields of a record (default: `[]`).
 
+### Records
+
 Record fields support the following options:
 
 * `default`, to set a default value in case none is provided when unmarshalling, and to tune `omit_default`’s behavior;
@@ -236,6 +238,12 @@ Individual record’s encoder annotations support the following options:
 
 * `omit_default`, to override any `omit_default` settings for a particular encoder in a particular field;
 * `tag_name`, to override any `tag_name` settings for a particular encoder (this is equivalent to, and mutually exclusive with, providing a field name directly to the encoder annotation).
+
+### Variants
+
+Variant (regular and polymorphic) constructors support the following options:
+
+* `tag_name`, to set a different constructor/tag name when marshalling.
 
 ### Using Gendarme options
 

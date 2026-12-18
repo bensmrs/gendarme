@@ -26,7 +26,7 @@ let remove_marshal_attr =
 type base = Zero | One of longident loc | Opaque
 
 (** Generate an expression from a core type *)
-let expr_of_core_type t =
+let expr_of_core_type ~conf t =
   let rec expr_of_core_type_rec lets base = function
     | { ptyp_desc = Ptyp_constr (constr, []); ptyp_loc = loc; _ } ->
         let base = match base with Zero -> One constr | _ -> Opaque in
@@ -89,7 +89,8 @@ let expr_of_core_type t =
               process_variant (get'::get, put, lets) tl
           | { prf_desc = (Rtag (_, true, _::_) | Rtag (_, false,  _::_::_)); prf_loc; _ }::_ ->
               (get, Some (eerr_ma ~loc:prf_loc "cannot marshal conjunctive types"), lets)
-          | { prf_desc = Rtag (tag, _, args); prf_loc = loc; _ }::tl ->
+          | { prf_desc = Rtag (tag, _, args); prf_loc = loc; prf_attributes }::tl ->
+              let (conf, _) = C.parse_attrs conf C.ctor_mask prf_attributes in
               let str_ty = ptyp_constr ~loc (lident_t ~loc:tag.loc "string") [] in
               let args = match args with
                 | [] -> []
@@ -98,6 +99,9 @@ let expr_of_core_type t =
               let (e, lets, _) = match args with
                 | [] -> expr_of_core_type_rec lets Opaque str_ty
                 | l -> ptyp_tuple ~loc (str_ty::l) |> expr_of_core_type_rec lets Opaque in
+              let (etag, ptag) = match conf.tag_name with
+                | Some { txt; loc } -> (estring ~loc txt, pstring ~loc txt)
+                | None -> (estring ~loc:tag.loc tag.txt, pstring ~loc:tag.loc tag.txt) in
               let ty = wrap ~loc e in
               let pat_vars =
                 List.mapi (fun i { ptyp_loc = loc; _ } -> pvar ~loc ("%" ^ string_of_int i)) args in
@@ -106,13 +110,12 @@ let expr_of_core_type t =
               let lhs = variant_p ~loc tag.txt pat_vars in
               let rhs = apply ~loc (dot ~loc ["%M"; "pack"])
                 [apply_v ~loc (dot ~loc ["%M"; "marshal"])
-                         (tuple_e ~loc (estring ~loc:tag.loc tag.txt::exp_vars)) ty] in
+                         (tuple_e ~loc (etag::exp_vars)) ty] in
               let get' = case ~lhs ~guard ~rhs in
 
-              let ctor_pat = pstring ~loc:tag.loc tag.txt in
               let lhs = match args with
-                | [] -> ctor_pat
-                | _ -> ppat_tuple ~loc (ctor_pat::pat_vars) in
+                | [] -> ptag
+                | _ -> ppat_tuple ~loc (ptag::pat_vars) in
               let rhs = variant_e ~loc:tag.loc tag.txt exp_vars in
               let lhs' = ppat_any ~loc in
               let rhs' = raise_ ~loc "Type_error" [] in
@@ -253,7 +256,7 @@ let process_record ~loc ~conf base_record type_name =
   let rec process_record_rec (fds, get, put, def, records as acc) = function
     | [] -> acc
     | { pld_name; pld_type; pld_attributes = attrs; _ } as record::tl ->
-        let ty = expr_of_core_type pld_type |> wrap ~loc in
+        let ty = expr_of_core_type ~conf pld_type |> wrap ~loc in
         let (conf, attrs) = C.parse_attrs conf C.field_mask attrs in
         let attrs' = List.map (fun s -> { attr_payload = PStr []; attr_loc = s.loc;
                                           attr_name = { s with txt = "marshal." ^ s.txt } })
@@ -270,18 +273,23 @@ let process_record ~loc ~conf base_record type_name =
   process_record_rec (construct_e ~loc "[]" [], [], [], [], [])
 
 (** Process variant type constructors *)
-let process_variant ctors =
-  let rec process_variant_rec (get, put as acc) = function
+let process_variant ~conf ctors =
+  let rec process_variant_rec (get, put, variants as acc) = function
     | [] -> acc
-    | { pcd_name; pcd_args; pcd_loc = loc; _ }::tl ->
+    | { pcd_name; pcd_args; pcd_loc = loc; pcd_attributes; _ } as variant::tl ->
+        let (conf, pcd_attributes) = C.parse_attrs conf C.ctor_mask pcd_attributes in
         let args, err = match pcd_args with
           | Pcstr_record _ -> [], true
           | Pcstr_tuple l -> l, false in
         let str_ty = ptyp_constr ~loc:pcd_name.loc (lident_t ~loc:pcd_name.loc "string") [] in
         let ty = begin match args with
-          | [] -> expr_of_core_type str_ty
-          | l -> ptyp_tuple ~loc (str_ty::l) |> expr_of_core_type
+          | [] -> expr_of_core_type ~conf str_ty
+          | l -> ptyp_tuple ~loc (str_ty::l) |> expr_of_core_type ~conf
         end |> wrap ~loc in
+        let (etag, ptag) = match conf.tag_name with
+          | Some { txt; loc } -> (estring ~loc txt, pstring ~loc txt)
+          | None ->
+             (estring ~loc:pcd_name.loc pcd_name.txt, pstring ~loc:pcd_name.loc pcd_name.txt) in
         let pat_vars =
           List.mapi (fun i { ptyp_loc = loc; _ } -> pvar ~loc ("%" ^ string_of_int i)) args in
         let exp_vars =
@@ -292,14 +300,12 @@ let process_variant ctors =
           | true -> err_ma ~loc "cannot marshal inlined records" |> ppat_extension ~loc
           | false -> construct_p ~loc pcd_name.txt pat_vars in
         let rhs = apply ~loc (dot ~loc ["%M"; "pack"])
-          [apply_v ~loc (dot ~loc ["%M"; "marshal"])
-                   (tuple_e ~loc (estring ~loc:pcd_name.loc pcd_name.txt::exp_vars)) ty] in
+          [apply_v ~loc (dot ~loc ["%M"; "marshal"]) (tuple_e ~loc (etag::exp_vars)) ty] in
         let get' = case ~lhs ~guard ~rhs in
 
-        let ctor_pat = pstring ~loc:pcd_name.loc pcd_name.txt in
         let lhs = match args with
-          | [] -> ctor_pat
-          | _ -> ppat_tuple ~loc (ctor_pat::pat_vars) in
+          | [] -> ptag
+          | _ -> ppat_tuple ~loc (ptag::pat_vars) in
         let rhs = construct_e ~loc:pcd_name.loc pcd_name.txt exp_vars in
         let lhs' = ppat_any ~loc in
         let rhs' = raise_ ~loc "Type_error" [] in
@@ -310,9 +316,9 @@ let process_variant ctors =
         | None -> Some (pexp_try ~loc put' [case ~lhs ~guard ~rhs:rhs'])
         | Some put -> Some (pexp_try ~loc put' [case ~lhs ~guard ~rhs:put]) in
 
-        process_variant_rec (get'::get, put) tl in
-  let (get, put) = process_variant_rec ([], None) ctors in
-  (get, Option.get put)
+        process_variant_rec (get'::get, put, { variant with pcd_attributes }::variants) tl in
+  let (get, put, variants) = process_variant_rec ([], None, []) ctors in
+  (get, Option.get put, variants)
 
 (** Process type declarations in implementations *)
 let process_decl ({ ptype_attributes; ptype_loc = loc; _ } as decl) =
@@ -331,14 +337,14 @@ let process_decl ({ ptype_attributes; ptype_loc = loc; _ } as decl) =
       let (decl, expr) = match ptype_kind with
         | Ptype_variant [] -> (decl, eerr_ma ~loc "cannot marshal empty variant types")
         | Ptype_variant l ->
-            let (get, put) = List.rev l |> process_variant in
+            let (get, put, l) = List.rev l |> process_variant ~conf in
             let alt  = construct_e ~loc "Alt" [pexp_record ~loc
               [(lident_t ~loc "a_get", pexp_function ~loc get |> fun_m ~loc "%M");
                (lident_t ~loc "a_put",
                 let' ~loc Nonrecursive (pvar ~loc "%v")
                      (apply ~loc (dot ~loc ["%M"; "unpack"]) [evar ~loc "%v"]) put
                 |> fun_ ~loc "%v" |> fun_m ~loc "%M")] None] in
-            (decl, alt)
+            ({ decl with ptype_kind = Ptype_variant l }, alt)
         | Ptype_open -> (decl, eerr_ma ~loc "cannot marshal extensible types")
         | Ptype_abstract ->
             (* Explicit polymorphic type declarations can be used for the sole purpose of defining a
@@ -348,7 +354,7 @@ let process_decl ({ ptype_attributes; ptype_loc = loc; _ } as decl) =
               | { ptyp_desc = Ptyp_variant _; _ } ->
                   { decl with ptype_attributes = ignore_warn ~loc 34::decl.ptype_attributes }
               | _ -> decl in
-            (decl, Option.get ptype_manifest |> expr_of_core_type)
+            (decl, Option.get ptype_manifest |> expr_of_core_type ~conf)
         | Ptype_record l ->
             let base_record = if List.length l = 1 then None else Some (evar ~loc "_%r") in
             let (fds, get, put, def, l) =

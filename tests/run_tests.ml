@@ -1589,6 +1589,35 @@ let test_type_variables () =
   check bool "t3(s) j<" true M.([%decode.Json] ~v:"[\"Foo\",\"x\"]" (t3 Gendarme.string) = v3);
   check string "t3(s) j>" "[\"Foo\",\"x\"]" M.([%encode.Json] ~v:v3 (t3 Gendarme.string))
 
+(** Test variant tagging *)
+let test_variant_tag_name () =
+  let module Gendarme_json = Gendarme_yojson in
+  let module M = struct
+    include Gendarme_json.Prelude
+    type t1 = Foo of int [@tag_name "Bar"] | Bar of string [@tag_name "Foo"]
+            | Baz of int * string [@@marshal]
+    let v1 = Foo 42
+    let v1' = Bar "baz"
+    let v1'' = Baz (42, "foo")
+    type t2 = [`Foo of int [@tag_name "Bar"] | `Bar of string [@tag_name "Foo"]
+              | `Baz of int * string] [@@marshal]
+    let v2 = `Foo 42
+    let v2' = `Bar "baz"
+    let v2'' = `Baz (42, "foo")
+  end in
+  check bool "t1 1<" true M.([%decode.Json] ~v:"[\"Bar\",42]" t1 = v1);
+  check bool "t1 2<" true M.([%decode.Json] ~v:"[\"Foo\",\"baz\"]" t1 = v1');
+  check bool "t1 3<" true M.([%decode.Json] ~v:"[\"Baz\",42,\"foo\"]" t1 = v1'');
+  check string "t1 1>" "[\"Bar\",42]" M.([%encode.Json] ~v:v1 t1);
+  check string "t1 2>" "[\"Foo\",\"baz\"]" M.([%encode.Json] ~v:v1' t1);
+  check string "t1 3>" "[\"Baz\",42,\"foo\"]" M.([%encode.Json] ~v:v1'' t1);
+  check bool "t2 1<" true M.([%decode.Json] ~v:"[\"Bar\",42]" t2 = v2);
+  check bool "t2 2<" true M.([%decode.Json] ~v:"[\"Foo\",\"baz\"]" t2 = v2');
+  check bool "t2 3<" true M.([%decode.Json] ~v:"[\"Baz\",42,\"foo\"]" t2 = v2'');
+  check string "t2 1>" "[\"Bar\",42]" M.([%encode.Json] ~v:v2 t2);
+  check string "t2 2>" "[\"Foo\",\"baz\"]" M.([%encode.Json] ~v:v2' t2);
+  check string "t2 3>" "[\"Baz\",42,\"foo\"]" M.([%encode.Json] ~v:v2'' t2)
+
 (** Transcoding tests between JSON and YAML *)
 let test_transcode_json_yaml () =
   let module Gendarme_json = Gendarme_yojson in
@@ -1698,6 +1727,7 @@ let () =
       ("test_tag", `Quick, test_tag);
       ("test_tag_name", `Quick, test_tag_name);
       ("test_type_variables", `Quick, test_type_variables);
+      ("test_variant_tag_name", `Quick, test_variant_tag_name);
     ]);
     ("misc", [
       ("test_transcode_json_yaml", `Quick, test_transcode_json_yaml);

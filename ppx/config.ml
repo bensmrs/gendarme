@@ -17,6 +17,9 @@ let field_mask = { m_default = Allowed; m_disallow_unknown_fields = Disallowed;
 let field_encoder_mask = { m_default = Disallowed; m_disallow_unknown_fields = Disallowed;
                            m_omit_default = Allowed; m_safe = Disallowed; m_tag = Disallowed;
                            m_tag_name = Allowed }
+let ctor_mask = { m_default = Disallowed; m_disallow_unknown_fields = Disallowed;
+                  m_omit_default = Disallowed; m_safe = Disallowed; m_tag = Disallowed;
+                  m_tag_name = Allowed }
 
 type boxed = B of bool | E of Ppxlib.Parsetree.expression | I of string Loc.t
            | L of string Loc.t list | S of string Loc.t

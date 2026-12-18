@@ -24,6 +24,9 @@ val field_mask : mask
 (** The configuration mask for record fields’ encoders *)
 val field_encoder_mask : mask
 
+(** The configuration mask for variant constructors *)
+val ctor_mask : mask
+
 (** Parse a Gendarme configuration from a payload *)
 val parse : t -> mask -> Ppxlib.Parsetree.attribute -> (t, Ppxlib.Parsetree.extension) result
 
