@@ -53,6 +53,11 @@ type _ t +=
   | Tuple3: 'a ty * 'b ty * 'c ty -> ('a * 'b * 'c) t
   | Tuple4: 'a ty * 'b ty * 'c ty * 'd ty -> ('a * 'b * 'c * 'd) t
   | Tuple5: 'a ty * 'b ty * 'c ty * 'd ty * 'e ty -> ('a * 'b * 'c * 'd * 'e) t
+  | Tuple6: 'a ty * 'b ty * 'c ty * 'd ty * 'e ty * 'f ty -> ('a * 'b * 'c * 'd * 'e * 'f) t
+  | Tuple7: 'a ty * 'b ty * 'c ty * 'd ty * 'e ty * 'f ty * 'g ty ->
+              ('a * 'b * 'c * 'd * 'e * 'f * 'g) t
+  | Tuple8: 'a ty * 'b ty * 'c ty * 'd ty * 'e ty * 'f ty * 'g ty * 'h ty ->
+              ('a * 'b * 'c * 'd * 'e * 'f * 'g * 'h) t
   | Object: 'a o_lens -> 'a t
   | Alt: 'a a_lens -> 'a t
   | Proxy: ('a, 'b) p_lens -> 'a t
@@ -70,6 +75,14 @@ let rec default : type a. a ty -> unit -> a = fun t () -> match t () with
   | Tuple3 (a, b, c) -> (default a (), default b (), default c ())
   | Tuple4 (a, b, c, d) -> (default a (), default b (), default c (), default d ())
   | Tuple5 (a, b, c, d, e) -> (default a (), default b (), default c (), default d (), default e ())
+  | Tuple6 (a, b, c, d, e, f) ->
+      (default a (), default b (), default c (), default d (), default e (), default f ())
+  | Tuple7 (a, b, c, d, e, f, g) ->
+      (default a (), default b (), default c (), default d (), default e (), default f (),
+       default g ())
+  | Tuple8 (a, b, c, d, e, f, g, h) ->
+      (default a (), default b (), default c (), default d (), default e (), default f (),
+       default g (), default h ())
   | Object { o_def; _ } -> o_def
   | Proxy { p_wit; p_put; _ } -> default p_wit () |> p_put
   | Map _ -> []
@@ -127,6 +140,12 @@ let tuple4 a b c d () = Tuple4 (a, b, c, d)
 let quadruple = tuple4
 let tuple5 a b c d e () = Tuple5 (a, b, c, d, e)
 let quintuple = tuple5
+let tuple6 a b c d e f () = Tuple6 (a, b, c, d, e, f)
+let sextuple = tuple6
+let tuple7 a b c d e f g () = Tuple7 (a, b, c, d, e, f, g)
+let septuple = tuple7
+let tuple8 a b c d e f g h () = Tuple8 (a, b, c, d, e, f, g, h)
+let octuple = tuple8
 
 let map a b () = Map (a, b)
 
@@ -201,8 +220,8 @@ let unmarshal : type a b. (module M with type t = a) -> ?v:a -> b ty -> b
   | Proxy { p_wit; p_put; _ }, _ -> M.unmarshal ?v p_wit |> p_put
   | Map (a, b), _ -> pair a b |> list |> M.unmarshal ?v
   | _, None -> default ty ()
-  | (Int | Float | String | Bool | List _ | Option _ | Empty_list | Tuple2 _ | Tuple3 _ | Tuple4 _
-    | Tuple5 _ | Object _), _ -> raise Type_error
+  | (Int | Float | String | Bool | List _ | Option _ | Tuple2 _ | Tuple3 _ | Tuple4 _ | Tuple5 _
+    | Tuple6 _ | Tuple7 _ | Tuple8 _ | Object _), _ -> raise Type_error
   | _, _ -> raise Unimplemented_case
 
 let marshal_safe : type a b. (module M with type t = a) -> ?v:b -> b ty -> a

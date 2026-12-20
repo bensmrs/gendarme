@@ -9,11 +9,12 @@ module%encoder M = struct
     | Float -> NodeFloat (get ?v ty)
     | String -> NodeString (get ?v ty)
     | Bool -> NodeBool (get ?v ty)
-    | List _ | Alt _ | Tuple2 _ | Tuple3 _ | Tuple4 _ | Tuple5 _ -> NodeArray
-        (Option.fold ~none:[] ~some:(fun v -> v) v
-         |> List.map (fun v -> match marshal ~v a with
-              | TArray a -> a
-              | _ -> raise Unimplemented_case))
+    | List _ | Alt _ | Tuple2 _ | Tuple3 _ | Tuple4 _ | Tuple5 _ | Tuple6 _ | Tuple7 _ | Tuple8 _ ->
+        NodeArray
+          (Option.fold ~none:[] ~some:(fun v -> v) v
+           |> List.map (fun v -> match marshal ~v a with
+                | TArray a -> a
+                | _ -> raise Unimplemented_case))
     | Object _ -> begin match v with
         | None | Some [] -> NodeEmpty (** This is necessary for some reason *)
         | Some l -> NodeTable (List.map (fun v -> match marshal ~v a with
@@ -24,7 +25,7 @@ module%encoder M = struct
         NodeArray (get ?v ty |> List.map (fun _ -> Toml.Types.NodeEmpty))
     | _ -> raise Unimplemented_case
 
-  and marshal : type a. ?v:a -> a ty -> t = fun ?v ty -> match ty () with
+  and marshal : type a. ?v:a -> a ty -> t = fun ?v ty -> match%marshaller ty () with
     | Int -> TInt (get ?v ty)
     | Float -> TFloat (get ?v ty)
     | String -> TString (get ?v ty)
@@ -50,6 +51,23 @@ module%encoder M = struct
         TArray (NodeArray [marshal_list ~v:[va] a (list a); marshal_list ~v:[vb] b (list b);
                            marshal_list ~v:[vc] c (list c); marshal_list ~v:[vd] d (list d);
                            marshal_list ~v:[ve] e (list e)])
+    | Tuple6 (a, b, c, d, e, f) ->
+        let (va, vb, vc, vd, ve, vf) = get ?v ty in
+        TArray (NodeArray [marshal_list ~v:[va] a (list a); marshal_list ~v:[vb] b (list b);
+                           marshal_list ~v:[vc] c (list c); marshal_list ~v:[vd] d (list d);
+                           marshal_list ~v:[ve] e (list e); marshal_list ~v:[vf] f (list f)])
+    | Tuple7 (a, b, c, d, e, f, g) ->
+        let (va, vb, vc, vd, ve, vf, vg) = get ?v ty in
+        TArray (NodeArray [marshal_list ~v:[va] a (list a); marshal_list ~v:[vb] b (list b);
+                           marshal_list ~v:[vc] c (list c); marshal_list ~v:[vd] d (list d);
+                           marshal_list ~v:[ve] e (list e); marshal_list ~v:[vf] f (list f);
+                           marshal_list ~v:[vg] g (list g)])
+    | Tuple8 (a, b, c, d, e, f, g, h) ->
+        let (va, vb, vc, vd, ve, vf, vg, vh) = get ?v ty in
+        TArray (NodeArray [marshal_list ~v:[va] a (list a); marshal_list ~v:[vb] b (list b);
+                           marshal_list ~v:[vc] c (list c); marshal_list ~v:[vd] d (list d);
+                           marshal_list ~v:[ve] e (list e); marshal_list ~v:[vf] f (list f);
+                           marshal_list ~v:[vg] g (list g); marshal_list ~v:[vh] h (list h)])
     | Object o -> TTable (assoc t ?v o
                           |> List.map (fun (k, v) -> (Toml.Types.Table.Key.of_string k, unpack v))
                           |> List.to_seq |> Toml.Types.Table.of_seq)
@@ -75,7 +93,6 @@ module%encoder M = struct
                     |> List.to_seq |> Toml.Types.Table.of_seq)
         | _ -> pair a b |> list |> marshal ?v
       end
-    | _ -> Gendarme.marshal (module M) ?v ty
 
   (** Same here *)
   let rec unmarshal_list : type a. v:Toml.Types.array -> a ty -> a list
@@ -91,7 +108,8 @@ module%encoder M = struct
     | String, NodeBool l -> List.map Bool.to_string l
     | Bool, NodeBool l -> l
     | List a, NodeArray l -> List.map (fun v -> unmarshal_list ~v a) l
-    | (Alt _ | Tuple2 _ | Tuple3 _ | Tuple4 _ | Tuple5 _), NodeArray l ->
+    | (Alt _ | Tuple2 _ | Tuple3 _ | Tuple4 _ | Tuple5 _ | Tuple6 _ | Tuple7 _ | Tuple8 _),
+      NodeArray l ->
         List.map (fun v -> unmarshal ~v:(TArray v) ty) l
     | Empty_list, NodeArray l -> (* Again, weird… *) List.map (fun _ -> []) l
     | Object o, NodeTable l -> List.map (fun v ->
@@ -100,7 +118,7 @@ module%encoder M = struct
     | _, NodeEmpty -> []
     | _ -> raise Unimplemented_case
 
-  and unmarshal : type a. ?v:t -> a ty -> a = fun ?v ty -> match ty (), v with
+  and unmarshal : type a. ?v:t -> a ty -> a = fun ?v ty -> match%unmarshaller ty (), v with
     | Int, Some (TInt i) -> i
     | Int, Some (TBool b) -> Bool.to_int b
     | Float, Some (TFloat f) -> f
@@ -128,6 +146,20 @@ module%encoder M = struct
         (unmarshal_list ~v:va a |> List.hd, unmarshal_list ~v:vb b |> List.hd,
          unmarshal_list ~v:vc c |> List.hd, unmarshal_list ~v:vd d |> List.hd,
          unmarshal_list ~v:ve e |> List.hd)
+    | Tuple6 (a, b, c, d, e, f), Some (TArray (NodeArray [va; vb; vc; vd; ve; vf])) ->
+        (unmarshal_list ~v:va a |> List.hd, unmarshal_list ~v:vb b |> List.hd,
+         unmarshal_list ~v:vc c |> List.hd, unmarshal_list ~v:vd d |> List.hd,
+         unmarshal_list ~v:ve e |> List.hd, unmarshal_list ~v:vf f |> List.hd)
+    | Tuple7 (a, b, c, d, e, f, g), Some (TArray (NodeArray [va; vb; vc; vd; ve; vf; vg])) ->
+        (unmarshal_list ~v:va a |> List.hd, unmarshal_list ~v:vb b |> List.hd,
+         unmarshal_list ~v:vc c |> List.hd, unmarshal_list ~v:vd d |> List.hd,
+         unmarshal_list ~v:ve e |> List.hd, unmarshal_list ~v:vf f |> List.hd,
+         unmarshal_list ~v:vg g |> List.hd)
+    | Tuple8 (a, b, c, d, e, f, g, h), Some (TArray (NodeArray [va; vb; vc; vd; ve; vf; vg; vh])) ->
+        (unmarshal_list ~v:va a |> List.hd, unmarshal_list ~v:vb b |> List.hd,
+         unmarshal_list ~v:vc c |> List.hd, unmarshal_list ~v:vd d |> List.hd,
+         unmarshal_list ~v:ve e |> List.hd, unmarshal_list ~v:vf f |> List.hd,
+         unmarshal_list ~v:vg g |> List.hd, unmarshal_list ~v:vh h |> List.hd)
     | Object o, Some (TTable tb) ->
         Toml.Types.Table.bindings tb
         |> List.map (fun (k, v) -> (Toml.Types.Table.Key.to_string k, pack v)) |> deassoc t o
@@ -149,7 +181,6 @@ module%encoder M = struct
                  (Toml.Types.Table.Key.to_string k |> cast bool_of_string, unmarshal ~v b))
         | _ -> raise Unimplemented_case
       end
-    | _ -> Gendarme.unmarshal (module M) ?v ty
 end
 
 (** Our marshaller handles values well, but TOML is table-based, so additional wrapping is

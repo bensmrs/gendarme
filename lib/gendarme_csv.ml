@@ -32,10 +32,28 @@ let _marshal : type a. encoder -> (module M with type t = Csv.t) -> ?v:a -> a ty
         [M.marshal_safe ~v:va a |> down; M.marshal_safe ~v:vb b |> down;
          M.marshal_safe ~v:vc c |> down; M.marshal_safe ~v:vd d |> down;
          M.marshal_safe ~v:ve e |> down]
+    | Tuple6 (a, b, c, d, e, f) ->
+        let (va, vb, vc, vd, ve, vf) = get ?v ty in
+        [M.marshal_safe ~v:va a |> down; M.marshal_safe ~v:vb b |> down;
+         M.marshal_safe ~v:vc c |> down; M.marshal_safe ~v:vd d |> down;
+         M.marshal_safe ~v:ve e |> down; M.marshal_safe ~v:vf f |> down]
+    | Tuple7 (a, b, c, d, e, f, g) ->
+        let (va, vb, vc, vd, ve, vf, vg) = get ?v ty in
+        [M.marshal_safe ~v:va a |> down; M.marshal_safe ~v:vb b |> down;
+         M.marshal_safe ~v:vc c |> down; M.marshal_safe ~v:vd d |> down;
+         M.marshal_safe ~v:ve e |> down; M.marshal_safe ~v:vf f |> down;
+         M.marshal_safe ~v:vg g |> down]
+    | Tuple8 (a, b, c, d, e, f, g, h) ->
+        let (va, vb, vc, vd, ve, vf, vg, vh) = get ?v ty in
+        [M.marshal_safe ~v:va a |> down; M.marshal_safe ~v:vb b |> down;
+         M.marshal_safe ~v:vc c |> down; M.marshal_safe ~v:vd d |> down;
+         M.marshal_safe ~v:ve e |> down; M.marshal_safe ~v:vf f |> down;
+         M.marshal_safe ~v:vg g |> down; M.marshal_safe ~v:vh h |> down]
     | _ -> failwith "Unreachable" in
   let marshal_item : type a. ?v:a -> a ty -> string list = fun ?v ty -> match ty () with
     | Object o -> assoc t ?v o |> List.map (fun (_, v) -> M.unpack v |> down)
-    | Tuple2 _ | Tuple3 _ | Tuple4 _ | Tuple5 _ -> marshal_tuple ?v ty
+    | Tuple2 _ | Tuple3 _ | Tuple4 _ | Tuple5 _ | Tuple6 _ | Tuple7 _ | Tuple8 _ ->
+        marshal_tuple ?v ty
     | _ -> M.marshal_safe ?v ty |> List.hd in
   match ty () with
   | List a ->
@@ -49,7 +67,8 @@ let _marshal : type a. encoder -> (module M with type t = Csv.t) -> ?v:a -> a ty
   | Object o ->
       assoc t ?v o |> List.map (fun (k, v) -> k::(M.unpack v |> down)::[]) |> Csv.transpose
   | Alt _ | Proxy _ -> Gendarme.marshal (module M) ?v ty
-  | Tuple2 _ | Tuple3 _ | Tuple4 _ | Tuple5 _ -> [marshal_tuple ?v ty]
+  | Tuple2 _ | Tuple3 _ | Tuple4 _ | Tuple5 _ | Tuple6 _ | Tuple7 _ | Tuple8 _ ->
+      [marshal_tuple ?v ty]
   | Map (a, b) ->
       get ?v ty
       |> List.map (fun (k, v) -> (M.marshal_safe ~v:k a |> down)::(M.marshal_safe ~v b |> down)::[])
@@ -81,6 +100,20 @@ let rec _unmarshal : type a. encoder -> (module M with type t = Csv.t) -> ?v:Csv
         (M.unmarshal_safe ~v:(up va) a, M.unmarshal_safe ~v:(up vb) b,
          M.unmarshal_safe ~v:(up vc) c, M.unmarshal_safe ~v:(up vd) d,
          M.unmarshal_safe ~v:(up ve) e)
+    | Tuple6 (a, b, c, d, e, f), Some [[va; vb; vc; vd; ve; vf]] ->
+        (M.unmarshal_safe ~v:(up va) a, M.unmarshal_safe ~v:(up vb) b,
+         M.unmarshal_safe ~v:(up vc) c, M.unmarshal_safe ~v:(up vd) d,
+         M.unmarshal_safe ~v:(up ve) e, M.unmarshal_safe ~v:(up vf) f)
+    | Tuple7 (a, b, c, d, e, f, g), Some [[va; vb; vc; vd; ve; vf; vg]] ->
+        (M.unmarshal_safe ~v:(up va) a, M.unmarshal_safe ~v:(up vb) b,
+         M.unmarshal_safe ~v:(up vc) c, M.unmarshal_safe ~v:(up vd) d,
+         M.unmarshal_safe ~v:(up ve) e, M.unmarshal_safe ~v:(up vf) f,
+         M.unmarshal_safe ~v:(up vg) g)
+    | Tuple8 (a, b, c, d, e, f, g, h), Some [[va; vb; vc; vd; ve; vf; vg; vh]] ->
+        (M.unmarshal_safe ~v:(up va) a, M.unmarshal_safe ~v:(up vb) b,
+         M.unmarshal_safe ~v:(up vc) c, M.unmarshal_safe ~v:(up vd) d,
+         M.unmarshal_safe ~v:(up ve) e, M.unmarshal_safe ~v:(up vf) f,
+         M.unmarshal_safe ~v:(up vg) g, M.unmarshal_safe ~v:(up vh) h)
     | _, _ -> M.unmarshal_safe ?v ty in
   match (ty (), v) with
   | List a, Some l -> begin match a () with

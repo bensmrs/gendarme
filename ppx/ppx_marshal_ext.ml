@@ -200,7 +200,105 @@ let declare_encoder_ext =
     [("marshal.encoder", false, false); ("marshal.encoder.partial", true, true);
      ("marshal.encoder.unsafe", false, true)]
 
+(** Build a tuple marshaller match case *)
+let build_tuple_marshaller ty { pc_lhs; pc_guard; pc_rhs } i =
+  let n = i + 2 in
+  let loc = pc_lhs.ppat_loc in
+  let cstr = lident_t ~loc ("Tuple" ^ Int.to_string n) in
+  let pat_vars = List.init n (fun i -> pvar ~loc ("%" ^ string_of_int i)) in
+  let vpat_vars = List.init n (fun i -> pvar ~loc ("%" ^ string_of_int i ^ "'")) in
+  let pc_lhs = ppat_construct ~loc cstr (Some (ppat_tuple ~loc pat_vars)) in
+  let pat = ppat_tuple ~loc vpat_vars in
+  let loc = pc_rhs.pexp_loc in
+  let tuple =
+    List.init n (fun i -> pexp_apply ~loc (evar ~loc "marshal")
+      [(Labelled "v", evar ~loc ("%" ^ string_of_int i ^ "'"));
+       (Nolabel, evar ~loc ("%" ^ string_of_int i))]) |> elist ~loc in
+  let subst = object
+    inherit Ast_traverse.map as super
+    method! expression = function
+      | { pexp_desc = Pexp_extension ({ txt; _ }, PStr []); _ } ->
+          let expr =
+            pexp_apply ~loc (evar ~loc "get") [(Optional "v", evar ~loc txt); (Nolabel, ty)] in
+          pexp_let ~loc Nonrecursive [value_binding ~loc ~pat ~expr] tuple
+      | e -> super#expression e
+  end in
+  { pc_lhs; pc_guard; pc_rhs = subst#expression pc_rhs }
+
+(** Rewrite match%marshaller *)
+let rewrite_marshaller ~loc ~path:_ ({ pexp_desc; _ } as e) =
+  match pexp_desc with
+  | Pexp_match (e', cases) ->
+      let ty = pexp_fun ~loc Nolabel None (punit ~loc) e' in
+      let rec rewrite_rec acc = function
+        | { pc_lhs = { ppat_desc = Ppat_extension ({ txt = "tuple"; _ }, PStr []); _ }; _ }
+          as hd::tl ->
+            rewrite_rec (List.rev_append (build_tuple_marshaller ty hd |> List.init 4) acc) tl
+        | hd::tl -> rewrite_rec (hd::acc) tl
+        | [] -> acc in
+      let rhs =
+        pexp_apply ~loc (evar ~loc "Gendarme.marshal")
+          [(Nolabel, lident_t ~loc "M" |> pmod_ident ~loc |> pexp_pack ~loc);
+           (Optional "v", evar ~loc "v"); (Nolabel, ty)] in
+      let fallback = case ~lhs:(ppat_any ~loc) ~guard:None ~rhs in
+      { e with pexp_desc = Pexp_match (e', fallback::rewrite_rec [] cases |> List.rev) }
+  | _ -> Location.error_extensionf ~loc "%%marshaller can only be used on match expressions"
+         |> pexp_extension ~loc
+
+(** Declare match%marshaller *)
+let declare_marshaller =
+  Extension.(declare "marshaller" Context.expression) Ast_pattern.(single_expr_payload __)
+    rewrite_marshaller
+
+(** Build a tuple unmarshaller match case *)
+let build_tuple_unmarshaller ~loc p { pc_guard; pc_rhs; _ } i =
+  let n = i + 2 in
+  let cstr = lident_t ~loc ("Tuple" ^ Int.to_string n) in
+  let pat_vars = List.init n (fun i -> pvar ~loc ("%" ^ string_of_int i)) in
+  let vpat_vars = List.init n (fun i -> pvar ~loc ("%" ^ string_of_int i ^ "'")) in
+  let pc_lhs = ppat_tuple ~loc [ppat_construct ~loc cstr (Some (ppat_tuple ~loc pat_vars)); p] in
+  let subst = object
+    inherit Ast_traverse.map as super
+    method! pattern = function
+      | { ppat_desc = Ppat_extension (_, PStr []); _ } -> plist ~loc vpat_vars
+      | p -> super#pattern p
+  end in
+  let loc = pc_rhs.pexp_loc in
+  let pc_rhs =
+    List.init n (fun i -> pexp_apply ~loc (evar ~loc "unmarshal")
+      [(Labelled "v", evar ~loc ("%" ^ string_of_int i ^ "'"));
+       (Nolabel, evar ~loc ("%" ^ string_of_int i))]) |> pexp_tuple ~loc in
+  { pc_lhs = subst#pattern pc_lhs; pc_guard; pc_rhs }
+
+(** Rewrite match%unmarshaller *)
+let rewrite_unmarshaller ~loc ~path:_ ({ pexp_desc; _ } as e) =
+  match pexp_desc with
+  | Pexp_match ({ pexp_desc = Pexp_tuple (e'::e''::[]); _ } as tup, cases) ->
+      let ty = pexp_fun ~loc Nolabel None (punit ~loc) e' in
+      let rec rewrite_rec acc = function
+        | { pc_lhs = { ppat_desc = Ppat_tuple [{ ppat_desc = Ppat_extension ({ txt = "tuple"; loc },
+                                                                             PStr []); _ }; p]; _ };
+            pc_rhs = { pexp_desc = Pexp_unreachable; _ }; _ } as hd::tl ->
+            rewrite_rec (List.rev_append (build_tuple_unmarshaller ~loc p hd |> List.init 7) acc) tl
+        | hd::tl -> rewrite_rec (hd::acc) tl
+        | [] -> acc in
+      let rhs =
+        pexp_apply ~loc (evar ~loc "Gendarme.unmarshal")
+          [(Nolabel, lident_t ~loc "M" |> pmod_ident ~loc |> pexp_pack ~loc);
+           (Optional "v", e''); (Nolabel, ty)] in
+      let fallback = case ~lhs:(ppat_any ~loc) ~guard:None ~rhs in
+      { e with pexp_desc = Pexp_match (tup, fallback::rewrite_rec [] cases |> List.rev) }
+  | _ ->
+      Location.error_extensionf ~loc "%%unmarshaller can only be used on binary match expressions"
+      |> pexp_extension ~loc
+
+(** Declare match%unmarshaller *)
+let declare_unmarshaller =
+  Extension.(declare "unmarshaller" Context.expression) Ast_pattern.(single_expr_payload __)
+    rewrite_unmarshaller
+
 (** Register the extension *)
 let () =
-  let extensions = declare_encoder_ext @ declare_target_ext @ declare_target_ext' in
+  let extensions = declare_marshaller::declare_unmarshaller::declare_encoder_ext
+                 @ declare_target_ext @ declare_target_ext' in
   Driver.register_transformation "ppx_marshal_ext" ~extensions

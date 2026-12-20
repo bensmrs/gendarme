@@ -102,6 +102,11 @@ type _ t +=
   | Tuple3: 'a ty * 'b ty * 'c ty -> ('a * 'b * 'c) t
   | Tuple4: 'a ty * 'b ty * 'c ty * 'd ty -> ('a * 'b * 'c * 'd) t
   | Tuple5: 'a ty * 'b ty * 'c ty * 'd ty * 'e ty -> ('a * 'b * 'c * 'd * 'e) t
+  | Tuple6: 'a ty * 'b ty * 'c ty * 'd ty * 'e ty * 'f ty -> ('a * 'b * 'c * 'd * 'e * 'f) t
+  | Tuple7: 'a ty * 'b ty * 'c ty * 'd ty * 'e ty * 'f ty * 'g ty ->
+              ('a * 'b * 'c * 'd * 'e * 'f * 'g) t
+  | Tuple8: 'a ty * 'b ty * 'c ty * 'd ty * 'e ty * 'f ty * 'g ty * 'h ty ->
+              ('a * 'b * 'c * 'd * 'e * 'f * 'g * 'h) t
   | Object: 'a o_lens -> 'a t
   | Alt: 'a a_lens -> 'a t
   | Proxy: ('a, 'b) p_lens -> 'a t
@@ -232,6 +237,28 @@ val tuple5: 'a ty -> 'b ty -> 'c ty -> 'd ty -> 'e ty -> ('a * 'b * 'c * 'd * 'e
 
 (** Alias for [tuple5] *)
 val quintuple: 'a ty -> 'b ty -> 'c ty -> 'd ty -> 'e ty -> ('a * 'b * 'c * 'd * 'e) ty
+
+(** [('a * 'b * 'c * 'd * 'e * 'f)] witness builder *)
+val tuple6: 'a ty -> 'b ty -> 'c ty -> 'd ty -> 'e ty -> 'f ty -> ('a * 'b * 'c * 'd * 'e * 'f) ty
+
+(** Alias for [tuple6] *)
+val sextuple: 'a ty -> 'b ty -> 'c ty -> 'd ty -> 'e ty -> 'f ty -> ('a * 'b * 'c * 'd * 'e * 'f) ty
+
+(** [('a * 'b * 'c * 'd * 'e * 'f * 'g)] witness builder *)
+val tuple7: 'a ty -> 'b ty -> 'c ty -> 'd ty -> 'e ty -> 'f ty -> 'g ty ->
+            ('a * 'b * 'c * 'd * 'e * 'f * 'g) ty
+
+(** Alias for [tuple7] *)
+val septuple: 'a ty -> 'b ty -> 'c ty -> 'd ty -> 'e ty -> 'f ty -> 'g ty ->
+              ('a * 'b * 'c * 'd * 'e * 'f * 'g) ty
+
+(** [('a * 'b * 'c * 'd * 'e * 'f * 'g * 'h)] witness builder *)
+val tuple8: 'a ty -> 'b ty -> 'c ty -> 'd ty -> 'e ty -> 'f ty -> 'g ty -> 'h ty ->
+            ('a * 'b * 'c * 'd * 'e * 'f * 'g * 'h) ty
+
+(** Alias for [tuple8] *)
+val octuple: 'a ty -> 'b ty -> 'c ty -> 'd ty -> 'e ty -> 'f ty -> 'g ty -> 'h ty ->
+             ('a * 'b * 'c * 'd * 'e * 'f * 'g * 'h) ty
 
 (** [(key, value)] map witness builder *)
 val map: 'a ty -> 'b ty -> ('a * 'b) list ty

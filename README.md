@@ -53,7 +53,7 @@ It should be noted that recursive types are supported, thus enabling to marshal 
 | Regular type | `t` | ✓ | |
 | Parameterized type | `(a, b) t` | ✓ | |
 | Type variable | `'a` | ✓ | |
-| Tuple | `a * b * c` | ✓ | Tuples are supported up to arity 5. Future versions may allow arbitrary arities. |
+| Tuple | `a * b * c` | ✓ | Tuples are supported up to arity 8. |
 | Polymorphic variant | ``[`A \| `B]`` | ✓ | |
 | Object | `<a: a; b: b>` | ✗ | Future versions may allow object types |
 | Function | `a -> b` | ✗ | No support planned |
