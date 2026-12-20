@@ -21,8 +21,6 @@ module%encoder M = struct
              | TTable a -> a
              | _ -> raise Unimplemented_case) l)
       end
-    | Empty_list -> (* Weird, but you asked for it… *)
-        NodeArray (get ?v ty |> List.map (fun _ -> Toml.Types.NodeEmpty))
     | _ -> raise Unimplemented_case
 
   and marshal : type a. ?v:a -> a ty -> t = fun ?v ty -> match%marshaller ty () with
@@ -33,7 +31,6 @@ module%encoder M = struct
     | List a -> TArray (marshal_list ?v a ty)
     | Option a -> TArray (get ?v ty |> Option.fold ~none:(Toml.Types.NodeEmpty)
                                                    ~some:(fun v -> marshal_list ~v:[v] a (list a)))
-    | Empty_list -> TArray NodeEmpty
     | Tuple2 (a, b) ->
         (* For some reason, the Toml module only supports heterogeneous lists of lists… *)
         let (va, vb) = get ?v ty in
@@ -111,7 +108,6 @@ module%encoder M = struct
     | (Alt _ | Tuple2 _ | Tuple3 _ | Tuple4 _ | Tuple5 _ | Tuple6 _ | Tuple7 _ | Tuple8 _),
       NodeArray l ->
         List.map (fun v -> unmarshal ~v:(TArray v) ty) l
-    | Empty_list, NodeArray l -> (* Again, weird… *) List.map (fun _ -> []) l
     | Object o, NodeTable l -> List.map (fun v ->
         Toml.Types.Table.bindings v
         |> List.map (fun (k, v) -> (Toml.Types.Table.Key.to_string k, pack v)) |> deassoc t o) l
@@ -130,7 +126,6 @@ module%encoder M = struct
     | String, Some (TBool b) -> Bool.to_string b
     | Bool, Some (TBool b) -> b
     | List ty, Some (TArray a) -> unmarshal_list ~v:a ty
-    | Empty_list, Some (TArray NodeEmpty) -> []
     | Option _, Some (TArray NodeEmpty) -> None
     | Option ty, Some (TArray a) -> Some (unmarshal_list ~v:a ty |> List.hd)
     | Tuple2 (a, b), Some (TArray (NodeArray [va; vb])) ->

@@ -9,7 +9,6 @@ module%encoder M = struct
     | Bool -> Bool (get ?v ty)
     | List a -> List (get ?v ty |> List.map (fun v -> marshal ~v a))
     | Option a -> get ?v ty |> Option.fold ~none:Msgpck.Nil ~some:(fun v -> marshal ~v a)
-    | Empty_list -> List []
     | [%tuple] -> List [%v]
     | Object o -> Map (assoc t ?v o |> List.map (fun (k, v) -> (Msgpck.String k, unpack v)))
     | Map (a, b) -> Map (get ?v ty |> List.map (fun (k, v) -> (marshal ~v:k a, marshal ~v b)))
@@ -36,7 +35,6 @@ module%encoder M = struct
     | String, Some (Bool b) -> Bool.to_string b
     | Bool, Some (Bool b) -> b
     | List ty, Some (List l) -> List.map (fun v -> unmarshal ~v ty) l
-    | Empty_list, Some (List []) -> []
     | Option _, Some Nil -> None
     | Option ty, Some v -> Some (unmarshal ~v ty)
     | [%tuple], Some (List [%v]) -> .

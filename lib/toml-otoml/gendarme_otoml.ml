@@ -9,7 +9,6 @@ module%encoder M = struct
     | Bool -> TomlBoolean (get ?v ty)
     | List a -> TomlArray (get ?v ty |> List.map (fun v -> marshal ~v a))
     | Option a -> TomlArray (get ?v ty |> Option.map (fun v -> marshal ~v a) |> Option.to_list)
-    | Empty_list -> TomlArray []
     | [%tuple] -> TomlArray [%v]
     | Object o -> TomlTable (assoc t ?v o |> List.map (fun (k, v) -> (k, unpack v)))
     | Map (a, b) -> begin match a () with
@@ -33,7 +32,6 @@ module%encoder M = struct
     | String, Some (TomlBoolean b) -> Bool.to_string b
     | Bool, Some (TomlBoolean b) -> b
     | List ty, Some (TomlArray l | TomlTableArray l) -> List.map (fun v -> unmarshal ~v ty) l
-    | Empty_list, Some (TomlArray [] | TomlTableArray []) -> []
     | Option _, Some (TomlArray [] | TomlTableArray []) -> None
     | Option ty, Some (TomlArray [v] | TomlTableArray [v]) -> Some (unmarshal ~v ty)
     | [%tuple], Some (TomlArray [%v]) -> .

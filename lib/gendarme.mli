@@ -97,7 +97,6 @@ type _ t +=
   | Bool: bool t
   | List: 'a ty -> 'a list t
   | Option: 'a ty -> 'a option t
-  | Empty_list: string list t
   | Tuple2: 'a ty * 'b ty -> ('a * 'b) t
   | Tuple3: 'a ty * 'b ty * 'c ty -> ('a * 'b * 'c) t
   | Tuple4: 'a ty * 'b ty * 'c ty * 'd ty -> ('a * 'b * 'c * 'd) t
@@ -204,9 +203,6 @@ module Option : sig
   (** ['a Option.t] witness builder *)
   val t: 'a ty -> 'a t ty
 end
-
-(** Empty ['a list] witness *)
-val empty_list: string list ty
 
 (** [('a * 'b)] witness builder *)
 val tuple2: 'a ty -> 'b ty -> ('a * 'b) ty

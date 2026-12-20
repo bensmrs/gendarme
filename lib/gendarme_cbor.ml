@@ -9,7 +9,6 @@ module%encoder M = struct
     | Bool -> `Bool (get ?v ty)
     | List a -> `Array (get ?v ty |> List.map (fun v -> marshal ~v a))
     | Option a -> get ?v ty |> Option.fold ~none:`Null ~some:(fun v -> marshal ~v a)
-    | Empty_list -> `Array []
     | [%tuple] -> `Array [%v]
     | Object o -> `Map (assoc t ?v o |> List.map (fun (k, v) -> (`Text k, unpack v)))
     | Map (a, b) -> `Map (get ?v ty |> List.map (fun (k, v) -> (marshal ~v:k a, marshal ~v b)))
@@ -26,7 +25,6 @@ module%encoder M = struct
     | String, Some (`Bool b) -> Bool.to_string b
     | Bool, Some (`Bool b) -> b
     | List ty, Some (`Array l) -> List.map (fun v -> unmarshal ~v ty) l
-    | Empty_list, Some (`Array []) -> []
     | Option _, Some `Null -> None
     | Option ty, Some v -> Some (unmarshal ~v ty)
     | [%tuple], Some (`Array [%v]) -> .

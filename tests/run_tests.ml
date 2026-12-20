@@ -53,10 +53,8 @@ let test_simple_types_cbor () =
   |> check string "float list>" "\130\251?\243333333\251@\011333333";
   [%decode.Cbor] ~v:"\132\001\002\003\004" Gendarme.(list int)
   |> check (list int) "int list<" [1; 2; 3; 4];
-  check string "empty list 1>" "\128" ([%encode.Cbor] ~v:[] Gendarme.(list int));
-  check string "empty list 2>" "\128" ([%encode.Cbor] ~v:[] Gendarme.(empty_list));
-  check (list int) "empty list 1<" [] ([%decode.Cbor] ~v:"\128" Gendarme.(list int));
-  check (list string) "empty list 2<" [] ([%decode.Cbor] ~v:"\128" Gendarme.(empty_list));
+  check string "empty list>" "\128" ([%encode.Cbor] ~v:[] Gendarme.(list int));
+  check (list int) "empty list<" [] ([%decode.Cbor] ~v:"\128" Gendarme.(list int));
   let v = [%encode.Cbor] ~v:42 Gendarme.int in
   check (float 1e-8) "int>float" 42. ([%decode.Cbor] ~v Gendarme.float);
   check string "int option 1>" "\024*" ([%encode.Cbor] ~v:(Some 42) Gendarme.(option int));
@@ -83,10 +81,8 @@ let test_simple_types_csv () =
   check string "bool>" "true\n" ([%encode.Csv] ~v:true Gendarme.bool);
   check string "float list>" "1.2\n3.4\n" ([%encode.Csv] ~v:[1.2; 3.4] Gendarme.(list float));
   check (list int) "int list<" [1; 2; 3; 4] ([%decode.Csv] ~v:"1\n2\n3\n4" Gendarme.(list int));
-  check string "empty list 1>" "" ([%encode.Csv] ~v:[] Gendarme.(list int));
-  check string "empty list 2>" "" ([%encode.Csv] ~v:[] Gendarme.(empty_list));
-  check (list int) "empty list 1<" [] ([%decode.Csv] ~v:"" Gendarme.(list int));
-  check (list string) "empty list 2<" [] ([%decode.Csv] ~v:"" Gendarme.(empty_list));
+  check string "empty list>" "" ([%encode.Csv] ~v:[] Gendarme.(list int));
+  check (list int) "empty list<" [] ([%decode.Csv] ~v:"" Gendarme.(list int));
   let v = [%encode.Csv] ~v:42 Gendarme.int in
   check (float 1e-8) "int>float" 42. ([%decode.Csv] ~v Gendarme.float);
   check string "int option 1>" "42\n" ([%encode.Csv] ~v:(Some 42) Gendarme.(option int));
@@ -113,10 +109,8 @@ let test_simple_types_csv_json () =
   check string "float list>" "1.2\n3.4\n" ([%encode.Csv.Json] ~v:[1.2; 3.4] Gendarme.(list float));
   [%decode.Csv.Json] ~v:"1\n2\n3\n4" Gendarme.(list int)
   |> check (list int) "int list<" [1; 2; 3; 4];
-  check string "empty list 1>" "" ([%encode.Csv.Json] ~v:[] Gendarme.(list int));
-  check string "empty list 2>" "" ([%encode.Csv.Json] ~v:[] Gendarme.(empty_list));
-  check (list int) "empty list 1<" [] ([%decode.Csv.Json] ~v:"" Gendarme.(list int));
-  check (list string) "empty list 2<" [] ([%decode.Csv.Json] ~v:"" Gendarme.(empty_list));
+  check string "empty list>" "" ([%encode.Csv.Json] ~v:[] Gendarme.(list int));
+  check (list int) "empty list<" [] ([%decode.Csv.Json] ~v:"" Gendarme.(list int));
   let v = [%encode.Csv.Json] ~v:42 Gendarme.int in
   [%decode.Csv.Json] ~v Gendarme.float |> check (float 1e-8) "int>float" 42.;
   check string "int option 1>" "42\n" ([%encode.Csv.Json] ~v:(Some 42) Gendarme.(option int));
@@ -144,10 +138,8 @@ let test_simple_types_csv_yaml () =
   check string "float list>" "1.2\n3.4\n" ([%encode.Csv.Yaml] ~v:[1.2; 3.4] Gendarme.(list float));
   [%decode.Csv.Yaml] ~v:"1\n2\n3\n4" Gendarme.(list int)
   |> check (list int) "int list<" [1; 2; 3; 4];
-  check string "empty list 1>" "" ([%encode.Csv.Yaml] ~v:[] Gendarme.(list int));
-  check string "empty list 2>" "" ([%encode.Csv.Yaml] ~v:[] Gendarme.(empty_list));
-  check (list int) "empty list 1<" [] ([%decode.Csv.Yaml] ~v:"" Gendarme.(list int));
-  check (list string) "empty list 2<" [] ([%decode.Csv.Yaml] ~v:"" Gendarme.(empty_list));
+  check string "empty list>" "" ([%encode.Csv.Yaml] ~v:[] Gendarme.(list int));
+  check (list int) "empty list<" [] ([%decode.Csv.Yaml] ~v:"" Gendarme.(list int));
   let v = [%encode.Csv.Yaml] ~v:42 Gendarme.int in
   check (float 1e-8) "int>float" 42. ([%decode.Csv.Yaml] ~v Gendarme.float);
   check string "int option 1>" "42\n" ([%encode.Csv.Yaml] ~v:(Some 42) Gendarme.(option int));
@@ -174,10 +166,8 @@ let test_simple_types_json (module Gendarme_json : JSON) () =
   check string "bool>" "true" ([%encode.Json] ~v:true Gendarme.bool);
   check string "float list>" "[1.2,3.4]" ([%encode.Json] ~v:[1.2; 3.4] Gendarme.(list float));
   check (list int) "int list<" [1; 2; 3; 4] ([%decode.Json] ~v:"[1,2,3,4]" Gendarme.(list int));
-  check string "empty list 1>" "[]" ([%encode.Json] ~v:[] Gendarme.(list int));
-  check string "empty list 2>" "[]" ([%encode.Json] ~v:[] Gendarme.(empty_list));
-  check (list int) "empty list 1<" [] ([%decode.Json] ~v:"[]" Gendarme.(list int));
-  check (list string) "empty list 2<" [] ([%decode.Json] ~v:"[]" Gendarme.(empty_list));
+  check string "empty list>" "[]" ([%encode.Json] ~v:[] Gendarme.(list int));
+  check (list int) "empty list<" [] ([%decode.Json] ~v:"[]" Gendarme.(list int));
   let v = [%encode.Json] ~v:42 Gendarme.int in
   check (float 1e-8) "int>float" 42. ([%decode.Json] ~v Gendarme.float);
   check string "int option 1>" "42" ([%encode.Json] ~v:(Some 42) Gendarme.(option int));
@@ -206,10 +196,8 @@ let test_simple_types_msgpack () =
   |> check string "float list>" "\146\203?\243333333\203@\011333333";
   [%decode.Msgpack] ~v:"\148\001\002\003\004" Gendarme.(list int)
   |> check (list int) "int list<" [1; 2; 3; 4];
-  check string "empty list 1>" "\144" ([%encode.Msgpack] ~v:[] Gendarme.(list int));
-  check string "empty list 2>" "\144" ([%encode.Msgpack] ~v:[] Gendarme.(empty_list));
-  check (list int) "empty list 1<" [] ([%decode.Msgpack] ~v:"\144" Gendarme.(list int));
-  check (list string) "empty list 2<" [] ([%decode.Msgpack] ~v:"\144" Gendarme.(empty_list));
+  check string "empty list>" "\144" ([%encode.Msgpack] ~v:[] Gendarme.(list int));
+  check (list int) "empty list<" [] ([%decode.Msgpack] ~v:"\144" Gendarme.(list int));
   let v = [%encode.Msgpack] ~v:42 Gendarme.int in
   check (float 1e-8) "int>float" 42. ([%decode.Msgpack] ~v Gendarme.float);
   check string "int option 1>" "*" ([%encode.Msgpack] ~v:(Some 42) Gendarme.(option int));
@@ -238,10 +226,8 @@ let test_simple_types_toml ((module Gendarme_toml : TOML) as m) () =
   [%encode.Toml] ~v:[1.2; 3.4] Gendarme.(list float) |> check string "float list>" v;
   [%decode.Toml] ~v:"__value=[1,2,3,4]" Gendarme.(list int)
   |> check (list int) "int list<" [1; 2; 3; 4];
-  check string "empty list 1>" "__value = []\n" ([%encode.Toml] ~v:[] Gendarme.(list int));
-  check string "empty list 2>" "__value = []\n" ([%encode.Toml] ~v:[] Gendarme.(empty_list));
-  check (list int) "empty list 1<" [] ([%decode.Toml] ~v:"__value=[]" Gendarme.(list int));
-  check (list string) "empty list 2<" [] ([%decode.Toml] ~v:"__value=[]" Gendarme.(empty_list));
+  check string "empty list>" "__value = []\n" ([%encode.Toml] ~v:[] Gendarme.(list int));
+  check (list int) "empty list<" [] ([%decode.Toml] ~v:"__value=[]" Gendarme.(list int));
   let v = [%encode.Toml] ~v:42 Gendarme.int in
   check (float 1e-8) "int>float" 42. ([%decode.Toml] ~v Gendarme.float);
   [%encode.Toml] ~v:(Some 42) Gendarme.(option int)
@@ -275,10 +261,8 @@ let test_simple_types_yaml () =
   check string "bool>" "true\n" ([%encode.Yaml] ~v:true Gendarme.bool);
   check string "float list>" "- 1.2\n- 3.4\n" ([%encode.Yaml] ~v:[1.2; 3.4] Gendarme.(list float));
   check (list int) "int list<" [1; 2; 3; 4] ([%decode.Yaml] ~v:"[1,2,3,4]" Gendarme.(list int));
-  check string "empty list 1>" "[]\n" ([%encode.Yaml] ~v:[] Gendarme.(list int));
-  check string "empty list 2>" "[]\n" ([%encode.Yaml] ~v:[] Gendarme.(empty_list));
-  check (list int) "empty list 1<" [] ([%decode.Yaml] ~v:"[]" Gendarme.(list int));
-  check (list string) "empty list 2<" [] ([%decode.Yaml] ~v:"[]" Gendarme.(empty_list));
+  check string "empty list>" "[]\n" ([%encode.Yaml] ~v:[] Gendarme.(list int));
+  check (list int) "empty list<" [] ([%decode.Yaml] ~v:"[]" Gendarme.(list int));
   let v = [%encode.Yaml] ~v:42 Gendarme.int in
   check (float 1e-8) "int>float" 42. ([%decode.Yaml] ~v Gendarme.float);
   check string "int option 1>" "42\n" ([%encode.Yaml] ~v:(Some 42) Gendarme.(option int));

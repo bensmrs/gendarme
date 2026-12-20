@@ -62,7 +62,6 @@ let _marshal : type a. encoder -> (module M with type t = Csv.t) -> ?v:a -> a ty
             [List.filter_map (fun (e, k) -> if e = t then Some k else None) o_fds]
         | _ -> [] in
       get ?v ty |> List.fold_left (fun acc v -> marshal_item ~v a::acc) l |> List.rev
-  | Empty_list -> []
   | Option a -> get ?v ty |> Option.fold ~none:[] ~some:(fun v -> M.marshal ~v a)
   | Object o ->
       assoc t ?v o |> List.map (fun (k, v) -> k::(M.unpack v |> down)::[]) |> Csv.transpose
@@ -125,7 +124,6 @@ let rec _unmarshal : type a. encoder -> (module M with type t = Csv.t) -> ?v:Csv
         end
       | _ -> List.map (fun v -> unmarshal_others ~v:[v] a) l
     end
-  | Empty_list, Some [] -> []
   | Option _, Some [] -> None
   | Option ty, Some v -> Some (_unmarshal t (module M) ~v ty)
   | Object o, Some l -> Csv.transpose l |> List.filter_map (function

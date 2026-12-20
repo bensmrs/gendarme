@@ -9,7 +9,6 @@ module%encoder M = struct
     | Bool -> `Bool (get ?v ty)
     | List a -> `A (get ?v ty |> List.map (fun v -> marshal ~v a))
     | Option a -> get ?v ty |> Option.fold ~none:`Null ~some:(fun v -> marshal ~v a)
-    | Empty_list -> `A []
     | [%tuple] -> `A [%v]
     | Object o -> `O (assoc t ?v o |> List.map (fun (k, v) -> (k, unpack v)))
     | Map (a, b) -> begin match a () with
@@ -30,7 +29,6 @@ module%encoder M = struct
     | String, Some (`Bool b) -> Bool.to_string b
     | Bool, Some (`Bool b) -> b
     | List ty, Some (`A l) -> List.map (fun v -> unmarshal ~v ty) l
-    | Empty_list, Some (`A []) -> []
     | Option _, Some `Null -> None
     | Option ty, Some v -> Some (unmarshal ~v ty)
     | [%tuple], Some (`A [%v]) -> .

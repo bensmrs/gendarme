@@ -48,7 +48,6 @@ type _ t +=
   | Bool: bool t
   | List: 'a ty -> 'a list t
   | Option: 'a ty -> 'a option t
-  | Empty_list: string list t
   | Tuple2: 'a ty * 'b ty -> ('a * 'b) t
   | Tuple3: 'a ty * 'b ty * 'c ty -> ('a * 'b * 'c) t
   | Tuple4: 'a ty * 'b ty * 'c ty * 'd ty -> ('a * 'b * 'c * 'd) t
@@ -70,7 +69,6 @@ let rec default : type a. a ty -> unit -> a = fun t () -> match t () with
   | Bool -> false
   | List _ -> []
   | Option _ -> None
-  | Empty_list -> []
   | Tuple2 (a, b) -> (default a (), default b ())
   | Tuple3 (a, b, c) -> (default a (), default b (), default c ())
   | Tuple4 (a, b, c, d) -> (default a (), default b (), default c (), default d ())
@@ -129,7 +127,6 @@ module Option = struct
   let t = option
 end
 
-let empty_list () = Empty_list
 let tuple2 a b () = Tuple2 (a, b)
 let pair = tuple2
 let double = tuple2
