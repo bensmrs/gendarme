@@ -1618,6 +1618,74 @@ let test_variant_tag_name () =
   check string "t2 2>" "[\"Foo\",\"baz\"]" M.([%encode.Json] ~v:v2' t2);
   check string "t2 3>" "[\"Baz\",42,\"foo\"]" M.([%encode.Json] ~v:v2'' t2)
 
+(** Test variant morphing *)
+let test_variant_format () =
+  let module Gendarme_json = Gendarme_yojson in
+  let module M = struct
+    include Gendarme_json.Prelude
+    type t1 = Foo1 | Bar1 of int | Baz1 of int * string [@@marshal { format = flat }]
+    let v1 = Foo1
+    let v1' = Bar1 42
+    let v1'' = Baz1 (12, "baz")
+    type t2 = Foo2 | Bar2 of int | Baz2 of int * string [@@marshal { format = nested }]
+    let v2 = Foo2
+    let v2' = Bar2 42
+    let v2'' = Baz2 (12, "baz")
+    type t3 = Foo3 of int | Bar3 of int * string [@@marshal { format = unboxed }]
+    let v3 = Foo3 42
+    let v3' = Bar3 (12, "baz")
+    type t4 = [`Foo4 | `Bar4 of int | `Baz4 of int * string] [@@marshal { format = flat }]
+    let v4 = `Foo4
+    let v4' = `Bar4 42
+    let v4'' = `Baz4 (12, "baz")
+    type t5 = [`Foo5 | `Bar5 of int | `Baz5 of int * string] [@@marshal { format = nested }]
+    let v5 = `Foo5
+    let v5' = `Bar5 42
+    let v5'' = `Baz5 (12, "baz")
+    type t6 = [`Foo6 of int | `Bar6 of int * string] [@@marshal { format = unboxed }]
+    let v6 = `Foo6 42
+    let v6' = `Bar6 (12, "baz")
+    type t7 = Foo7 of int | Bar7 of int [@@marshal { format = unboxed } ]
+    let v7 = Foo7 42
+    let v7' = Bar7 42
+  end in
+  check bool "t1 1<" true M.([%decode.Json] ~v:"\"Foo1\"" t1 = v1);
+  check bool "t1 2<" true M.([%decode.Json] ~v:"[\"Bar1\",42]" t1 = v1');
+  check bool "t1 3<" true M.([%decode.Json] ~v:"[\"Baz1\",12,\"baz\"]" t1 = v1'');
+  check string "t1 1>" "\"Foo1\"" M.([%encode.Json] ~v:v1 t1);
+  check string "t1 2>" "[\"Bar1\",42]" M.([%encode.Json] ~v:v1' t1);
+  check string "t1 3>" "[\"Baz1\",12,\"baz\"]" M.([%encode.Json] ~v:v1'' t1);
+  check bool "t2 1<" true M.([%decode.Json] ~v:"\"Foo2\"" t2 = v2);
+  check bool "t2 2<" true M.([%decode.Json] ~v:"[\"Bar2\",42]" t2 = v2');
+  check bool "t2 3<" true M.([%decode.Json] ~v:"[\"Baz2\",[12,\"baz\"]]" t2 = v2'');
+  check string "t2 1>" "\"Foo2\"" M.([%encode.Json] ~v:v2 t2);
+  check string "t2 2>" "[\"Bar2\",42]" M.([%encode.Json] ~v:v2' t2);
+  check string "t2 3>" "[\"Baz2\",[12,\"baz\"]]" M.([%encode.Json] ~v:v2'' t2);
+  check bool "t3 1<" true M.([%decode.Json] ~v:"42" t3 = v3);
+  check bool "t3 2<" true M.([%decode.Json] ~v:"[12,\"baz\"]" t3 = v3');
+  check string "t3 1>" "42" M.([%encode.Json] ~v:v3 t3);
+  check string "t3 2>" "[12,\"baz\"]" M.([%encode.Json] ~v:v3' t3);
+  check bool "t4 1<" true M.([%decode.Json] ~v:"\"Foo4\"" t4 = v4);
+  check bool "t4 2<" true M.([%decode.Json] ~v:"[\"Bar4\",42]" t4 = v4');
+  check bool "t4 3<" true M.([%decode.Json] ~v:"[\"Baz4\",12,\"baz\"]" t4 = v4'');
+  check string "t4 1>" "\"Foo4\"" M.([%encode.Json] ~v:v4 t4);
+  check string "t4 2>" "[\"Bar4\",42]" M.([%encode.Json] ~v:v4' t4);
+  check string "t4 3>" "[\"Baz4\",12,\"baz\"]" M.([%encode.Json] ~v:v4'' t4);
+  check bool "t5 1<" true M.([%decode.Json] ~v:"\"Foo5\"" t5 = v5);
+  check bool "t5 2<" true M.([%decode.Json] ~v:"[\"Bar5\",42]" t5 = v5');
+  check bool "t5 3<" true M.([%decode.Json] ~v:"[\"Baz5\",[12,\"baz\"]]" t5 = v5'');
+  check string "t5 1>" "\"Foo5\"" M.([%encode.Json] ~v:v5 t5);
+  check string "t5 2>" "[\"Bar5\",42]" M.([%encode.Json] ~v:v5' t5);
+  check string "t5 3>" "[\"Baz5\",[12,\"baz\"]]" M.([%encode.Json] ~v:v5'' t5);
+  check bool "t6 1<" true M.([%decode.Json] ~v:"42" t6 = v6);
+  check bool "t6 2<" true M.([%decode.Json] ~v:"[12,\"baz\"]" t6 = v6');
+  check string "t6 1>" "42" M.([%encode.Json] ~v:v6 t6);
+  check string "t6 2>" "[12,\"baz\"]" M.([%encode.Json] ~v:v6' t6);
+  check bool "t7 1<" true M.([%decode.Json] ~v:"42" t7 = v7);
+  (* The [t7 2] cannot be performed, as there is an inherent ambiguity in the boxing of values *)
+  check string "t7 1>" "42" M.([%encode.Json] ~v:v7 t7);
+  check string "t7 2>" "42" M.([%encode.Json] ~v:v7' t7)
+
 (** Transcoding tests between JSON and YAML *)
 let test_transcode_json_yaml () =
   let module Gendarme_json = Gendarme_yojson in
@@ -1728,6 +1796,7 @@ let () =
       ("test_tag_name", `Quick, test_tag_name);
       ("test_type_variables", `Quick, test_type_variables);
       ("test_variant_tag_name", `Quick, test_variant_tag_name);
+      ("test_variant_format", `Quick, test_variant_format);
     ]);
     ("misc", [
       ("test_transcode_json_yaml", `Quick, test_transcode_json_yaml);

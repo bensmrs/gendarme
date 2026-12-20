@@ -25,6 +25,34 @@ let remove_marshal_attr =
 (** The type of base types *)
 type base = Zero | One of longident loc | Opaque
 
+(** Format the variant into the wanted shape *)
+let format_variant ~loc ~conf build_p build_e tag args =
+  let str_ty = ptyp_constr ~loc (lident_t ~loc:tag.loc "string") [] in
+  let (etag, ptag) = match conf.C.tag_name with
+    | Some { txt; loc } -> (estring ~loc txt, pstring ~loc txt)
+    | None -> (estring ~loc:tag.loc tag.txt, pstring ~loc:tag.loc tag.txt) in
+  let pat_vars =
+    List.mapi (fun i { ptyp_loc = loc; _ } -> pvar ~loc ("%" ^ string_of_int i)) args in
+  let exp_vars =
+    List.mapi (fun i { ptyp_loc = loc; _ } -> evar ~loc ("%" ^ string_of_int i)) args in
+  match (args, conf.format) with
+  | [], Some { txt = "unboxed"; _ } ->
+      (str_ty, etag, ptag, build_p ~loc tag.txt pat_vars,
+       eerr_ma ~loc "cannot marshal nullary constructs in the unboxed format")
+  | [], _ -> (str_ty, etag, ptag, build_p ~loc tag.txt [], build_e ~loc tag.txt [])
+  | l, (None | Some { txt = "flat"; _ }) ->
+      (tuple_t ~loc (str_ty::l), tuple_e ~loc (etag::exp_vars), tuple_p ~loc (ptag::pat_vars),
+       build_p ~loc tag.txt pat_vars, build_e ~loc tag.txt exp_vars)
+  | l, Some { txt = "nested"; _ } ->
+      (tuple_t ~loc (str_ty::tuple_t ~loc l::[]), tuple_e ~loc (etag::tuple_e ~loc exp_vars::[]),
+       tuple_p ~loc (ptag::tuple_p ~loc pat_vars::[]), build_p ~loc tag.txt pat_vars,
+       build_e ~loc tag.txt exp_vars)
+  | l, Some { txt = "unboxed"; _ } ->
+      (tuple_t ~loc l, tuple_e ~loc exp_vars, tuple_p ~loc pat_vars,
+       build_p ~loc tag.txt pat_vars, build_e ~loc tag.txt exp_vars)
+  | _, Some { loc; _ } ->
+      (str_ty, etag, ptag, build_p ~loc tag.txt pat_vars, eerr_ma ~loc "does not know this format")
+
 (** Generate an expression from a core type *)
 let expr_of_core_type ~conf t =
   let rec expr_of_core_type_rec lets base = function
@@ -91,40 +119,29 @@ let expr_of_core_type ~conf t =
               (get, Some (eerr_ma ~loc:prf_loc "cannot marshal conjunctive types"), lets)
           | { prf_desc = Rtag (tag, _, args); prf_loc = loc; prf_attributes }::tl ->
               let (conf, _) = C.parse_attrs conf C.ctor_mask prf_attributes in
-              let str_ty = ptyp_constr ~loc (lident_t ~loc:tag.loc "string") [] in
               let args = match args with
                 | [] -> []
                 | { ptyp_desc = Ptyp_tuple l; _ }::[] -> l
                 | _ -> args in
-              let (e, lets, _) = match args with
-                | [] -> expr_of_core_type_rec lets Opaque str_ty
-                | l -> ptyp_tuple ~loc (str_ty::l) |> expr_of_core_type_rec lets Opaque in
-              let (etag, ptag) = match conf.tag_name with
-                | Some { txt; loc } -> (estring ~loc txt, pstring ~loc txt)
-                | None -> (estring ~loc:tag.loc tag.txt, pstring ~loc:tag.loc tag.txt) in
+              let (ty, to_marshal, pat, var_p, var_e) =
+                format_variant ~loc ~conf variant_p variant_e tag args in
+              let (e, lets, _) = expr_of_core_type_rec lets Opaque ty in
               let ty = wrap ~loc e in
-              let pat_vars =
-                List.mapi (fun i { ptyp_loc = loc; _ } -> pvar ~loc ("%" ^ string_of_int i)) args in
-              let exp_vars =
-                List.mapi (fun i { ptyp_loc = loc; _ } -> evar ~loc ("%" ^ string_of_int i)) args in
-              let lhs = variant_p ~loc tag.txt pat_vars in
               let rhs = apply ~loc (dot ~loc ["%M"; "pack"])
-                [apply_v ~loc (dot ~loc ["%M"; "marshal"])
-                         (tuple_e ~loc (etag::exp_vars)) ty] in
-              let get' = case ~lhs ~guard ~rhs in
+                [apply_v ~loc (dot ~loc ["%M"; "marshal"]) to_marshal ty] in
+              let get' = case ~lhs:var_p ~guard ~rhs in
 
-              let lhs = match args with
-                | [] -> ptag
-                | _ -> ppat_tuple ~loc (ptag::pat_vars) in
-              let rhs = variant_e ~loc:tag.loc tag.txt exp_vars in
-              let lhs' = ppat_any ~loc in
-              let rhs' = raise_ ~loc "Type_error" [] in
+              let lhs = ppat_any ~loc in
+              let rhs = raise_ ~loc "Type_error" [] in
+              let cases = match conf.format with
+                | Some { txt = "unboxed"; _ } -> [case ~lhs:pat ~guard ~rhs:var_e]
+                | _ -> [case ~lhs:pat ~guard ~rhs:var_e; case ~lhs ~guard ~rhs] in
               let put' =
                 pexp_match ~loc (apply_v ~loc (dot ~loc ["%M"; "unmarshal"]) (evar ~loc "%v") ty)
-                           [case ~lhs ~guard ~rhs; case ~lhs:lhs' ~guard ~rhs:rhs'] in
+                           cases in
               let lhs = ppat_any ~loc in
               let put = match put with
-                | None -> Some (pexp_try ~loc put' [case ~lhs ~guard ~rhs:rhs'])
+                | None -> Some (pexp_try ~loc put' [case ~lhs ~guard ~rhs])
                 | Some put -> Some (pexp_try ~loc put' [case ~lhs ~guard ~rhs:put]) in
 
               process_variant (get'::get, put, lets) tl in
@@ -158,15 +175,14 @@ let expr_of_core_type ~conf t =
 (** Wrap get cases *)
 let wrap_get ~loc cases =
   let rhs = raise_ ~loc "Unknown_field" [evar ~loc "%v"] in
-  case ~lhs:(ppat_tuple ~loc [ppat_any ~loc; pvar ~loc "%v"]) ~guard ~rhs ::cases |> List.rev
+  case ~lhs:(tuple_p ~loc [ppat_any ~loc; pvar ~loc "%v"]) ~guard ~rhs ::cases |> List.rev
 
 (** Wrap put cases *)
 let wrap_put ~loc ~conf cases =
   let (lhs, rhs) = match conf.C.disallow_unknown_fields with
     | true ->
-        (ppat_tuple ~loc [ppat_any ~loc; pvar ~loc "%v"],
-         raise_ ~loc "Unknown_field" [evar ~loc "%v"])
-    | false -> (ppat_tuple ~loc [ppat_any ~loc; ppat_any ~loc], evar ~loc "_%r") in
+        (tuple_p ~loc [ppat_any ~loc; pvar ~loc "%v"], raise_ ~loc "Unknown_field" [evar ~loc "%v"])
+    | false -> (tuple_p ~loc [ppat_any ~loc; ppat_any ~loc], evar ~loc "_%r") in
   case ~lhs ~guard ~rhs ::cases |> List.rev
 
 (** Open a module in an expression *)
@@ -199,7 +215,7 @@ let process_record_attrs ~conf field ty base_record type_name =
                   let name = cap c ^ "__" in
                   (construct_p ~loc:attr_name.loc name [acc_p],
                    construct_e ~loc:attr_name.loc name [acc_e])) acc tl in
-          let f_case = case ~lhs:(ppat_tuple ~loc [cons_p; pstring ~loc:s.loc s.txt]) in
+          let f_case = case ~lhs:(tuple_p ~loc [cons_p; pstring ~loc:s.loc s.txt]) in
           let v = pexp_field ~loc (evar ~loc "_%r") field_l in
           let get' =
             f_case ~guard ~rhs:(apply ~loc (dot ~loc [m; "pack"])
@@ -281,39 +297,28 @@ let process_variant ~conf ctors =
         let args, err = match pcd_args with
           | Pcstr_record _ -> [], true
           | Pcstr_tuple l -> l, false in
-        let str_ty = ptyp_constr ~loc:pcd_name.loc (lident_t ~loc:pcd_name.loc "string") [] in
-        let ty = begin match args with
-          | [] -> expr_of_core_type ~conf str_ty
-          | l -> ptyp_tuple ~loc (str_ty::l) |> expr_of_core_type ~conf
-        end |> wrap ~loc in
-        let (etag, ptag) = match conf.tag_name with
-          | Some { txt; loc } -> (estring ~loc txt, pstring ~loc txt)
-          | None ->
-             (estring ~loc:pcd_name.loc pcd_name.txt, pstring ~loc:pcd_name.loc pcd_name.txt) in
-        let pat_vars =
-          List.mapi (fun i { ptyp_loc = loc; _ } -> pvar ~loc ("%" ^ string_of_int i)) args in
-        let exp_vars =
-          List.mapi (fun i { ptyp_loc = loc; _ } -> evar ~loc ("%" ^ string_of_int i)) args in
+        let (ty, to_marshal, pat, var_p, var_e) =
+          format_variant ~loc ~conf construct_p construct_e pcd_name args in
+        let ty = expr_of_core_type ~conf ty |> wrap ~loc in
         (* Because of how scope escapes are checked, we need to put the error node in place of the
            problematic pattern itself *)
-        let lhs = match err with
+        let var_p = match err with
           | true -> err_ma ~loc "cannot marshal inlined records" |> ppat_extension ~loc
-          | false -> construct_p ~loc pcd_name.txt pat_vars in
+          | false -> var_p in
         let rhs = apply ~loc (dot ~loc ["%M"; "pack"])
-          [apply_v ~loc (dot ~loc ["%M"; "marshal"]) (tuple_e ~loc (etag::exp_vars)) ty] in
-        let get' = case ~lhs ~guard ~rhs in
+          [apply_v ~loc (dot ~loc ["%M"; "marshal"]) to_marshal ty] in
+        let get' = case ~lhs:var_p ~guard ~rhs in
 
-        let lhs = match args with
-          | [] -> ptag
-          | _ -> ppat_tuple ~loc (ptag::pat_vars) in
-        let rhs = construct_e ~loc:pcd_name.loc pcd_name.txt exp_vars in
-        let lhs' = ppat_any ~loc in
-        let rhs' = raise_ ~loc "Type_error" [] in
-        let put' = pexp_match ~loc (apply_v ~loc (dot ~loc ["%M"; "unmarshal"]) (evar ~loc "%v") ty)
-                     [case ~lhs ~guard ~rhs; case ~lhs:lhs' ~guard ~rhs:rhs'] in
+        let lhs = ppat_any ~loc in
+        let rhs = raise_ ~loc "Type_error" [] in
+        let cases = match conf.format with
+          | Some { txt = "unboxed"; _ } -> [case ~lhs:pat ~guard ~rhs:var_e]
+          | _ -> [case ~lhs:pat ~guard ~rhs:var_e; case ~lhs ~guard ~rhs] in
+        let put' =
+          pexp_match ~loc (apply_v ~loc (dot ~loc ["%M"; "unmarshal"]) (evar ~loc "%v") ty) cases in
         let lhs = ppat_any ~loc in
         let put = match put with
-        | None -> Some (pexp_try ~loc put' [case ~lhs ~guard ~rhs:rhs'])
+        | None -> Some (pexp_try ~loc put' [case ~lhs ~guard ~rhs])
         | Some put -> Some (pexp_try ~loc put' [case ~lhs ~guard ~rhs:put]) in
 
         process_variant_rec (get'::get, put, { variant with pcd_attributes }::variants) tl in

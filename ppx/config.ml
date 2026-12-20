@@ -1,28 +1,27 @@
 open Ppxlib
 
-type t = { default : Parsetree.expression option; disallow_unknown_fields : bool;
-           omit_default : bool; safe : bool; tag : string Loc.t list;
-           tag_name : string Loc.t option }
+type s = string Loc.t
+type t = { default : Parsetree.expression option; disallow_unknown_fields : bool; format : s option;
+           omit_default : bool; safe : bool; tag : s list; tag_name : s option }
 type policy = Allowed | Disallowed | Seen
-type mask = { m_default: policy; m_disallow_unknown_fields : policy; m_omit_default : policy;
-              m_safe : policy; m_tag : policy; m_tag_name : policy }
-let default = { default = None; disallow_unknown_fields = false; omit_default = false; safe = false;
-                tag = []; tag_name = None }
+type mask = { m_default: policy; m_disallow_unknown_fields : policy; m_format: policy;
+              m_omit_default : policy; m_safe : policy; m_tag : policy; m_tag_name : policy }
+let default = { default = None; disallow_unknown_fields = false; format = None;
+                omit_default = false; safe = false; tag = []; tag_name = None }
 let default_mask = { m_default = Disallowed; m_disallow_unknown_fields = Allowed;
-                     m_omit_default = Allowed; m_safe = Allowed; m_tag = Allowed;
-                     m_tag_name = Disallowed }
+                     m_format = Allowed; m_omit_default = Allowed; m_safe = Allowed;
+                     m_tag = Allowed; m_tag_name = Disallowed }
 let field_mask = { m_default = Allowed; m_disallow_unknown_fields = Disallowed;
-                   m_omit_default = Allowed; m_safe = Allowed; m_tag = Allowed;
-                   m_tag_name = Allowed }
+                   m_format = Disallowed; m_omit_default = Allowed; m_safe = Allowed;
+                   m_tag = Allowed; m_tag_name = Allowed }
 let field_encoder_mask = { m_default = Disallowed; m_disallow_unknown_fields = Disallowed;
-                           m_omit_default = Allowed; m_safe = Disallowed; m_tag = Disallowed;
-                           m_tag_name = Allowed }
+                           m_format = Disallowed; m_omit_default = Allowed; m_safe = Disallowed;
+                           m_tag = Disallowed; m_tag_name = Allowed }
 let ctor_mask = { m_default = Disallowed; m_disallow_unknown_fields = Disallowed;
-                  m_omit_default = Disallowed; m_safe = Disallowed; m_tag = Disallowed;
-                  m_tag_name = Allowed }
+                  m_format = Disallowed; m_omit_default = Disallowed; m_safe = Disallowed;
+                  m_tag = Disallowed; m_tag_name = Allowed }
 
-type boxed = B of bool | E of Ppxlib.Parsetree.expression | I of string Loc.t
-           | L of string Loc.t list | S of string Loc.t
+type boxed = B of bool | E of Ppxlib.Parsetree.expression | I of s | L of s list | S of s
 
 let put_arg v (conf, mask) = function
   | { txt = Lident arg; loc } ->
@@ -32,34 +31,36 @@ let put_arg v (conf, mask) = function
       let mistyped t =
         Error (Location.error_extensionf ~loc "%s expects values of type %s" arg t) in
       begin match (arg, v) with
-      | "safe", _ when mask.m_safe = Seen -> redefined
-      | "disallow_unknown_fields", _ when mask.m_disallow_unknown_fields = Seen -> redefined
-      | "omit_default", _ when mask.m_omit_default = Seen -> redefined
-      | "tag", _ when mask.m_tag = Seen -> redefined
       | "default", _ when mask.m_default = Seen -> redefined
+      | "disallow_unknown_fields", _ when mask.m_disallow_unknown_fields = Seen -> redefined
+      | "format", _ when mask.m_format = Seen -> redefined
+      | "omit_default", _ when mask.m_omit_default = Seen -> redefined
+      | "safe", _ when mask.m_safe = Seen -> redefined
+      | "tag", _ when mask.m_tag = Seen -> redefined
       | "tag_name", _ when mask.m_tag_name = Seen -> redefined
-      | "safe", _ when mask.m_safe = Disallowed -> disallowed
-      | "disallow_unknown_fields", _ when mask.m_disallow_unknown_fields = Disallowed -> disallowed
-      | "omit_default", _ when mask.m_omit_default = Disallowed -> disallowed
-      | "tag", _ when mask.m_tag = Disallowed -> disallowed
       | "default", _ when mask.m_default = Disallowed -> disallowed
+      | "disallow_unknown_fields", _ when mask.m_disallow_unknown_fields = Disallowed -> disallowed
+      | "format", _ when mask.m_format = Disallowed -> disallowed
+      | "omit_default", _ when mask.m_omit_default = Disallowed -> disallowed
+      | "safe", _ when mask.m_safe = Disallowed -> disallowed
+      | "tag", _ when mask.m_tag = Disallowed -> disallowed
       | "tag_name", _ when mask.m_tag_name = Disallowed -> disallowed
-      | "safe", B safe -> Ok ({ conf with safe }, { mask with m_safe = Seen })
-      | "disallow_unknown_fields", B disallow_unknown_fields ->
-          Ok ({ conf with disallow_unknown_fields }, { mask with m_disallow_unknown_fields = Seen })
-      | "omit_default", B omit_default ->
-          Ok ({ conf with omit_default }, { mask with m_omit_default = Seen })
-      | "tag", L tag ->
-          Ok ({ conf with tag }, { mask with m_tag = Seen })
-      | "tag", I tag ->
-          Ok ({ conf with tag = [tag] }, { mask with m_tag = Seen })
       | "default", E default ->
           Ok ({ conf with default = Some default }, { mask with m_default = Seen })
+      | "disallow_unknown_fields", B disallow_unknown_fields ->
+          Ok ({ conf with disallow_unknown_fields }, { mask with m_disallow_unknown_fields = Seen })
+      | "format", I format -> Ok ({ conf with format = Some format }, { mask with m_format = Seen })
+      | "omit_default", B omit_default ->
+          Ok ({ conf with omit_default }, { mask with m_omit_default = Seen })
+      | "safe", B safe -> Ok ({ conf with safe }, { mask with m_safe = Seen })
+      | "tag", L tag -> Ok ({ conf with tag }, { mask with m_tag = Seen })
+      | "tag", I tag -> Ok ({ conf with tag = [tag] }, { mask with m_tag = Seen })
       | "tag_name", S tag_name ->
           Ok ({ conf with tag_name = Some tag_name }, { mask with m_tag_name = Seen })
-      | ("safe" | "disallow_unknown_fields" | "omit_default"), _ -> mistyped "bool"
-      | "tag", _ -> mistyped "identifier list"
       | "default", _ -> mistyped "expression"
+      | ("disallow_unknown_fields" | "omit_default" | "safe"), _ -> mistyped "bool"
+      | "format", _ -> mistyped "identifier"
+      | "tag", _ -> mistyped "identifier list"
       | "tag_name", _ -> mistyped "string"
       | s, _ -> Error (Util.err_ma ~loc ("does not have a " ^ s ^ " option"))
       end

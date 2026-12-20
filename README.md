@@ -202,7 +202,23 @@ Variant types are handled transparently as well:
 type t = Foo | Bar of int [@@marshal]
 ```
 
-However, due to the way Gendarme is designed, inlined records are not supported yet. Variant types are handled quite differently from other types, as they have an inherent structural inhomogeneity. This, along with some historical design decisions within the OCaml compiler, required us to resort to a few trickeries to both please the typechecker and have a consistent behavior. The (currently not-very-customizable) canonical marshalling of nullary constructors is their string representation (overridable with `[@tag_name]`), while for non-nullary constructors, it is a tuple made of the constructor string representation (again, overridable with `[@tag_name]`) and its arguments:
+However, due to the way Gendarme is designed, inlined records are not supported yet. Variant types are handled quite differently from other types, as they have an inherent structural inhomogeneity. This, along with some historical design decisions within the OCaml compiler, required us to resort to a few trickeries to both please the typechecker and have a consistent behavior.
+
+Because `ppx_marshal` cannot reasonably infer a default value for variant types, record fields of variant types must define default values.
+
+Polymorphic variants behave in exactly the same way.
+
+There are three supported formats for marshalled variants, which can be passed as options to `[@@marshal]` (see [below](#using-gendarme-options)).
+
+##### `flat` (by default)
+
+This is the default format, which can also be forcefully set with `[@@marshal { format = flat }`.
+
+The flat marshalling of nullary constructors is the marshalling of their string representation (overridable with `[@tag_name]`), while for non-nullary constructors, it is the marshalling of a tuple made of the constructor string representation (again, overridable with `[@tag_name]`) and its arguments:
+
+* `<Constructor>` → `"<Constructor>"`
+* `<Constructor> <argument>` → `("<Constructor>", <argument>)`
+* `<Constructor> (<argument>, …)` → `("<Constructor>", <argument>, …)`
 
 ```math
 \begin{aligned}
@@ -211,15 +227,34 @@ However, due to the way Gendarme is designed, inlined records are not supported 
 \end{aligned}
 ```
 
-Because `ppx_marshal` cannot reasonably infer a default value for variant types, record fields of variant types must define default values.
+##### `nested`
 
-Polymorphic variants behave exactly the same.
+This format can be set with `[@@marshal { format = nested }`.
+
+The nested marshalling of nullary constructors is the marshalling of their string representation (overridable with `[@tag_name]`), while for non-nullary constructors, it is a the marshalling of a tuple made of the constructor string representation (again, overridable with `[@tag_name]`) and a tuple of its arguments (or the argument itself if the constructor is unary):
+
+* `<Constructor>` → `"<Constructor>"`
+* `<Constructor> <argument>` → `("<Constructor>", <argument>)`
+* `<Constructor> (<argument>, …)` → `("<Constructor>", (<argument>, …))`
+
+##### `unboxed`
+
+This format can be set with `[@@marshal { format = unboxed }`.
+
+Nullary constructors cannot be marshalled, while for non-nullary constructors, their marshalling is a tuple of its arguments (or the argument itself if the constructor is unary):
+
+* `<Constructor>` → compile-time error
+* `<Constructor> <argument>` → `<argument>`
+* `<Constructor> (<argument>, …)` → `(<argument>, …)`
+
+This format is useful to handle inhomogeneous data structures, but it is important to note that if a type has two constructors of the same arity and whose arguments have the same types, only the first one can be unmarshalled to, as there is no discriminer to tell Gendarme which one to choose.
 
 ## Customizing Gendarme’s behavior
 
 `[@@marshal]` supports a few options to tune its behavior:
 
 * `disallow_unknown_fields`, to return an error when unmarshalling fields that are not present in the target record (default: `false`);
+* `format`, to change how types are marshalled (currently, only variants make use of this);
 * `omit_default`, to ignore fields equal to their default value when marshalling a record (default: `false`);
 * `safe`, to require Gendarme annotations to be prefixed with `marshal.` (default: `false`);
 * `tag`, to provide a list of encoders to use on all the fields of a record (default: `[]`).

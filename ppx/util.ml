@@ -62,17 +62,28 @@ let construct_e ~loc name = pexp_construct ~loc (lident_t ~loc name) |> cstr_e ~
 (** Generate a variant pattern a bit more cleverly *)
 let variant_e ~loc name = pexp_variant ~loc name |> cstr_e ~loc
 
+(** Generate a simple pattern or a tuple, depending on the argument size *)
+let tuple_p ~loc = function
+  | [] -> failwith "tuple_p"
+  | hd::[] -> hd
+  | l -> ppat_tuple ~loc l
+
 (** Generate a construct-like pattern cleverly *)
 let cstr_p ~loc f = function
   | [] -> f None
-  | hd::[] -> Some hd |> f
-  | l -> Some (ppat_tuple ~loc l) |> f
+  | l -> Some (tuple_p ~loc l) |> f
 
 (** Generate a construct pattern a bit more cleverly *)
 let construct_p ~loc name = ppat_construct ~loc (lident_t ~loc name) |> cstr_p ~loc
 
 (** Generate a variant pattern a bit more cleverly *)
 let variant_p ~loc name = ppat_variant ~loc name |> cstr_p ~loc
+
+(** Generate a simple type or a tuple, depending on the argument size *)
+let tuple_t ~loc = function
+  | [] -> failwith "tuple_p"
+  | hd::[] -> hd
+  | l -> ptyp_tuple ~loc l
 
 (** Error generators *)
 let err = Location.error_extensionf "[%s] %s"
