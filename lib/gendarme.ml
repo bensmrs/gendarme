@@ -43,7 +43,12 @@ type ('a, 'b) p_lens = { p_wit: 'b ty; p_get: 'a -> 'b; p_put: 'b -> 'a }
 
 type _ t +=
   | Int: int t
+  | Int32: int32 t
+  | Int64: int64 t
+  | Uint32: int32 t
+  | Uint64: int64 t
   | Float: float t
+  | Float32: int32 t
   | String: string t
   | Bool: bool t
   | List: 'a ty -> 'a list t
@@ -64,6 +69,10 @@ type _ t +=
 
 let rec default : type a. a ty -> unit -> a = fun t () -> match t () with
   | Int -> 0
+  | Int32 -> 0l
+  | Int64 -> 0L
+  | Uint32 -> 0l
+  | Uint64 -> 0L
   | Float -> 0.
   | String -> ""
   | Bool -> false
@@ -97,11 +106,28 @@ module Int = struct
   let t = int
 end
 
+let int32 () = Int32
+module Int32 = struct
+  include Int32
+  let t = int32
+end
+
+let int64 () = Int64
+module Int64 = struct
+  include Int64
+  let t = int64
+end
+
+let uint32 () = Uint32
+let uint64 () = Uint64
+
 let float () = Float
 module Float = struct
   include Float
   let t = float
 end
+
+let float32 () = Float32
 
 let string () = String
 module String = struct
@@ -217,8 +243,9 @@ let unmarshal : type a b. (module M with type t = a) -> ?v:a -> b ty -> b
   | Proxy { p_wit; p_put; _ }, _ -> M.unmarshal ?v p_wit |> p_put
   | Map (a, b), _ -> pair a b |> list |> M.unmarshal ?v
   | _, None -> default ty ()
-  | (Int | Float | String | Bool | List _ | Option _ | Tuple2 _ | Tuple3 _ | Tuple4 _ | Tuple5 _
-    | Tuple6 _ | Tuple7 _ | Tuple8 _ | Object _), _ -> raise Type_error
+  | (Int | Int32 | Int64 | Uint32 | Uint64 | Float | Float32 | String | Bool | List _ | Option _
+    | Tuple2 _ | Tuple3 _ | Tuple4 _ | Tuple5 _ | Tuple6 _ | Tuple7 _ | Tuple8 _ | Object _), _ ->
+      raise Type_error
   | _, _ -> raise Unimplemented_case
 
 let marshal_safe : type a b. (module M with type t = a) -> ?v:b -> b ty -> a
@@ -239,3 +266,33 @@ let assoc e ?v o =
 let deassoc e o l = List.fold_left (fun r (field, v) -> o.o_put r (e, field) v) o.o_def l
 
 let cast f v = try f v with _ -> raise Type_error
+
+module Cast = struct
+  module Option = struct
+    let get o = cast Option.get o
+  end
+end
+
+let to_string : type a. a ty -> a -> string = fun t -> match t () with
+  | Int -> Int.to_string
+  | Int32 -> Int32.to_string
+  | Int64 -> Int64.to_string
+  | Uint32 -> fun i -> Int32.unsigned_to_int i |> Cast.Option.get |> Int.to_string
+  | Uint64 -> fun i -> Int64.unsigned_to_int i |> Cast.Option.get |> Int.to_string
+  | Float -> Float.to_string
+  | Float32 -> fun f -> Int32.float_of_bits f |> Float.to_string
+  | String -> fun s -> s
+  | Bool -> Bool.to_string
+  | _ -> raise Unimplemented_case
+
+let of_string : type a. a ty -> string -> a = fun t -> match t () with
+  | Int -> cast int_of_string
+  | Int32 -> cast Int32.of_string
+  | Int64 -> cast Int64.of_string
+  | Uint32 -> fun s -> cast int_of_string s |> Int32.of_int
+  | Uint64 -> fun s -> cast int_of_string s |> Int64.of_int
+  | Float -> cast Float.of_string
+  | Float32 -> fun s -> cast Float.of_string s |> Int32.bits_of_float
+  | String -> fun s -> s
+  | Bool -> cast bool_of_string
+  | _ -> raise Unimplemented_case

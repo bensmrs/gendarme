@@ -92,7 +92,12 @@ type ('a, 'b) p_lens = { p_wit: 'b ty; p_get: 'a -> 'b; p_put: 'b -> 'a }
 (** Extension of [t] to usual OCaml types *)
 type _ t +=
   | Int: int t
+  | Int32: int32 t
+  | Int64: int64 t
+  | Uint32: int32 t
+  | Uint64: int64 t
   | Float: float t
+  | Float32: int32 t
   | String: string t
   | Bool: bool t
   | List: 'a ty -> 'a list t
@@ -113,6 +118,12 @@ type _ t +=
 
 (** Get the default value for the given type *)
 val default: 'a ty -> unit -> 'a
+
+(** Get the string representation of a primitive value *)
+val to_string: 'a ty -> 'a -> string
+
+(** Get a primitive value from its string representation *)
+val of_string: 'a ty -> string -> 'a
 
 (** Get the given value or the default one for the given type *)
 val get: ?v:'a -> 'a ty -> 'a
@@ -138,6 +149,15 @@ val deassoc: encoder -> 'a o_lens -> (string * target) list -> 'a
 (** Helper function to wrap unsafe type casts *)
 val cast: ('a -> 'b) -> 'a -> 'b
 
+(** Wrapper module for safe type casts *)
+module Cast : sig
+  (** Wrapper module for safe option casts *)
+  module Option : sig
+    (** Safe [Option.get] cast *)
+    val get: 'a option -> 'a
+  end
+end
+
 (** [int] witness *)
 val int: int ty
 
@@ -149,6 +169,34 @@ module Int : sig
   val t: t ty
 end
 
+(** [int32] witness *)
+val int32: int32 ty
+
+(** [Int32] module wrapper *)
+module Int32 : sig
+  include module type of Int32
+
+  (** [Int32.t] witness builder *)
+  val t: t ty
+end
+
+(** [int64] witness *)
+val int64: int64 ty
+
+(** [Int64] module wrapper *)
+module Int64 : sig
+  include module type of Int64
+
+  (** [Int64.t] witness builder *)
+  val t: t ty
+end
+
+(** Unsigned [int32] witness *)
+val uint32: int32 ty
+
+(** Unsigned [int64] witness *)
+val uint64: int64 ty
+
 (** [float] witness *)
 val float: float ty
 
@@ -159,6 +207,9 @@ module Float : sig
   (** [Float.t] witness builder *)
   val t: t ty
 end
+
+(** Float [int32] witness *)
+val float32: int32 ty
 
 (** [string] witness *)
 val string: string ty

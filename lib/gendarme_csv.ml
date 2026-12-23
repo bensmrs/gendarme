@@ -7,7 +7,12 @@ let down v = List.hd v |> List.hd
 (** Marshal primitive datatypes *)
 let marshal_primitive : type a. ?v:a -> a ty -> Csv.t = fun ?v ty -> match ty () with
   | Int -> get ?v ty |> Int.to_string |> up
+  | Int32 -> get ?v ty |> Int32.to_string |> up
+  | Int64 -> get ?v ty |> Int64.to_string |> up
+  | Uint32 -> get ?v ty |> Int32.unsigned_to_int |> Cast.Option.get |> Int.to_string |> up
+  | Uint64 -> get ?v ty |> Int64.unsigned_to_int |> Cast.Option.get |> Int.to_string |> up
   | Float -> get ?v ty |> Float.to_string |> up
+  | Float32 -> get ?v ty |> Int32.float_of_bits |> Float.to_string |> up
   | String -> get ?v ty |> up
   | Bool -> get ?v ty |> Bool.to_string |> up
   | _ -> failwith "Unreachable"
@@ -77,7 +82,12 @@ let _marshal : type a. encoder -> (module M with type t = Csv.t) -> ?v:a -> a ty
 (** Unmarshal primitive datatypes *)
 let unmarshal_primitive : type a. ?v:Csv.t -> a ty -> a = fun ?v ty -> match ty (), v with
   | Int, Some [[s]] -> cast int_of_string s
+  | Int32, Some [[s]] -> cast int_of_string s |> Int32.of_int
+  | Int64, Some [[s]] -> cast int_of_string s |> Int64.of_int
+  | Uint32, Some [[s]] -> cast int_of_string s |> Int32.of_int
+  | Uint64, Some [[s]] -> cast int_of_string s |> Int64.of_int
   | Float, Some [[s]] -> cast Float.of_string s
+  | Float32, Some [[s]] -> cast (fun s -> Float.of_string s |> Int32.bits_of_float) s
   | String, Some [[s]] -> s
   | Bool, Some [[s]] -> cast bool_of_string s
   | _, Some _ -> raise Type_error
@@ -137,12 +147,14 @@ let rec _unmarshal : type a. encoder -> (module M with type t = Csv.t) -> ?v:Csv
 
 module%encoder.unsafe M = struct
   let marshal_safe : type a. ?v:a -> a ty -> t = fun ?v ty -> match ty () with
-    | Int | Float | String | Bool -> marshal_primitive ?v ty
+    | Int | Int32 | Int64 | Uint32 | Uint64 | Float | Float32 | String | Bool ->
+        marshal_primitive ?v ty
     | Alt _ | Proxy _ -> Gendarme.marshal_safe (module M) ?v ty
     | _ -> raise Type_error
 
   let unmarshal_safe : type a. ?v:t -> a ty -> a = fun ?v ty -> match ty (), v with
-    | (Int | Float | String | Bool), Some _ -> unmarshal_primitive ?v ty
+    | (Int | Int32 | Int64 | Uint32 | Uint64 | Float | Float32 | String | Bool), Some _ ->
+        unmarshal_primitive ?v ty
     | (Alt _ | Proxy _), _ -> Gendarme.unmarshal_safe (module M) ?v ty
     | _, _ -> raise Type_error
 
@@ -162,12 +174,14 @@ let decode ?v = unmarshal ?v:(Option.map Csv.(fun v -> of_string v |> input_all)
 module Make (D : Gendarme.S) = struct
   module%encoder.partial.D M = struct
     let marshal_safe : type a. ?v:a -> a ty -> t = fun ?v ty -> match ty () with
-      | Int | Float | String | Bool -> marshal_primitive ?v ty
+      | Int | Int32 | Int64 | Uint32 | Uint64 | Float | Float32 | String | Bool ->
+          marshal_primitive ?v ty
       | Alt _ | Proxy _ -> Gendarme.marshal_safe (module M) ?v ty
       | _ -> D.encode ?v ty |> up
 
     let unmarshal_safe : type a. ?v:t -> a ty -> a = fun ?v ty -> match ty (), v with
-      | (Int | Float | String | Bool), Some _ -> unmarshal_primitive ?v ty
+      | (Int | Int32 | Int64 | Uint32 | Uint64 | Float | Float32 | String | Bool), Some _ ->
+          unmarshal_primitive ?v ty
       | (Alt _ | Proxy _), _ -> Gendarme.unmarshal_safe (module M) ?v ty
       | _ -> D.decode ?v:(Option.map down v) ty
 

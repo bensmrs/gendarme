@@ -282,6 +282,192 @@ let test_simple_types_yaml () =
   [%decode.Yaml] ~v:"[]" Gendarme.(pair int string |> list)
   |> check (pair int string |> list) "(int * string) list 2<" []
 
+(** A few number tests with CBOR *)
+let test_numbers_cbor () =
+  check string "int32 1>" "\024*" ([%encode.Cbor] ~v:42l Gendarme.int32);
+  check string "int32 2>" " " ([%encode.Cbor] ~v:(-1l) Gendarme.int32);
+  check string "int64 1>" "\024*" ([%encode.Cbor] ~v:42L Gendarme.int64);
+  check string "int64 2>" " " ([%encode.Cbor] ~v:(-1L) Gendarme.int64);
+  check string "uint32 1>" "\024*" ([%encode.Cbor] ~v:42l Gendarme.uint32);
+  check string "uint32 2>" "\026\255\255\255\255" ([%encode.Cbor] ~v:(-1l) Gendarme.uint32);
+  check string "uint64 1>" "\024*" ([%encode.Cbor] ~v:42L Gendarme.uint64);
+  (* [uint64 2>] cannot be performed, as the underlying library has no uint64 support *)
+  [%encode.Cbor] ~v:1095069860l Gendarme.float32
+  |> check string "float32>" "\251@(\174\020\128\000\000\000";
+  check string "int32 m>" "\161\001\024*" ([%encode.Cbor] ~v:[(1l, 42)] Gendarme.(map int32 int));
+  check int32 "int32 1<" 42l ([%decode.Cbor] ~v:"\024*" Gendarme.int32);
+  check int32 "int32 2<" (-1l) ([%decode.Cbor] ~v:" " Gendarme.int32);
+  check int64 "int64 1<" 42L ([%decode.Cbor] ~v:"\024*" Gendarme.int64);
+  check int64 "int64 2<" (-1L) ([%decode.Cbor] ~v:" " Gendarme.int64);
+  check int32 "uint32 1<" 42l ([%decode.Cbor] ~v:"\024*" Gendarme.uint32);
+  check int32 "uint32 2<" (-1l) ([%decode.Cbor] ~v:"\026\255\255\255\255" Gendarme.uint32);
+  check int64 "uint64 1<" 42L ([%decode.Cbor] ~v:"\024*" Gendarme.uint64);
+  (* [uint64 2<] cannot be performed, as the underlying library has no uint64 support *)
+  [%decode.Cbor] ~v:"\251@(\174\020\128\000\000\000" Gendarme.float32
+  |> check int32 "float32<" 1095069860l;
+  [%decode.Cbor] ~v:"\161\001\024*" Gendarme.(map int32 int)
+  |> check (list (pair int32 int)) "int32 m<" [(1l, 42)]
+
+(** A few number tests with CSV<> *)
+let test_numbers_csv () =
+  check string "int32 1>" "42\n" ([%encode.Csv] ~v:42l Gendarme.int32);
+  check string "int32 2>" "-1\n" ([%encode.Csv] ~v:(-1l) Gendarme.int32);
+  check string "int64 1>" "42\n" ([%encode.Csv] ~v:42L Gendarme.int64);
+  check string "int64 2>" "-1\n" ([%encode.Csv] ~v:(-1L) Gendarme.int64);
+  check string "uint32 1>" "42\n" ([%encode.Csv] ~v:42l Gendarme.uint32);
+  check string "uint32 2>" "4294967295\n" ([%encode.Csv] ~v:(-1l) Gendarme.uint32);
+  check string "uint64 1>" "42\n" ([%encode.Csv] ~v:42L Gendarme.uint64);
+  (* [uint64 2>] cannot be performed, as the underlying library has no uint64 support *)
+  String.sub ([%encode.Csv] ~v:1095069860l Gendarme.float32) 0 5
+  |> check string "float32>" "12.34";
+  check string "int32 m>" "1\n42\n" ([%encode.Csv] ~v:[(1l, 42)] Gendarme.(map int32 int));
+  check int32 "int32 1<" 42l ([%decode.Csv] ~v:"42" Gendarme.int32);
+  check int32 "int32 2<" (-1l) ([%decode.Csv] ~v:"-1" Gendarme.int32);
+  check int64 "int64 1<" 42L ([%decode.Csv] ~v:"42" Gendarme.int64);
+  check int64 "int64 2<" (-1L) ([%decode.Csv] ~v:"-1" Gendarme.int64);
+  check int32 "uint32 1<" 42l ([%decode.Csv] ~v:"42" Gendarme.uint32);
+  check int32 "uint32 2<" (-1l) ([%decode.Csv] ~v:"4294967295" Gendarme.uint32);
+  check int64 "uint64 1<" 42L ([%decode.Csv] ~v:"42" Gendarme.uint64);
+  (* [uint64 2<] cannot be performed, as the underlying library has no uint64 support *)
+  check int32 "float32<" 1095069860l ([%decode.Csv] ~v:"12.34" Gendarme.float32);
+  [%decode.Csv] ~v:"1\n42" Gendarme.(map int32 int)
+  |> check (list (pair int32 int)) "int32 m<" [(1l, 42)]
+
+(** A few number tests with CSV<JSON> *)
+let test_numbers_csv_json () =
+  check string "int32 1>" "42\n" ([%encode.Csv.Json] ~v:42l Gendarme.int32);
+  check string "int32 2>" "-1\n" ([%encode.Csv.Json] ~v:(-1l) Gendarme.int32);
+  check string "int64 1>" "42\n" ([%encode.Csv.Json] ~v:42L Gendarme.int64);
+  check string "int64 2>" "-1\n" ([%encode.Csv.Json] ~v:(-1L) Gendarme.int64);
+  check string "uint32 1>" "42\n" ([%encode.Csv.Json] ~v:42l Gendarme.uint32);
+  check string "uint32 2>" "4294967295\n" ([%encode.Csv.Json] ~v:(-1l) Gendarme.uint32);
+  check string "uint64 1>" "42\n" ([%encode.Csv.Json] ~v:42L Gendarme.uint64);
+  (* [uint64 2>] cannot be performed, as the underlying library has no uint64 support *)
+  String.sub ([%encode.Csv.Json] ~v:1095069860l Gendarme.float32) 0 5
+  |> check string "float32>" "12.34";
+  check string "int32 m>" "1\n42\n" ([%encode.Csv.Json] ~v:[(1l, 42)] Gendarme.(map int32 int));
+  check int32 "int32 1<" 42l ([%decode.Csv.Json] ~v:"42\n" Gendarme.int32);
+  check int32 "int32 2<" (-1l) ([%decode.Csv.Json] ~v:"-1\n" Gendarme.int32);
+  check int64 "int64 1<" 42L ([%decode.Csv.Json] ~v:"42\n" Gendarme.int64);
+  check int64 "int64 2<" (-1L) ([%decode.Csv.Json] ~v:"-1\n" Gendarme.int64);
+  check int32 "uint32 1<" 42l ([%decode.Csv.Json] ~v:"42\n" Gendarme.uint32);
+  check int32 "uint32 2<" (-1l) ([%decode.Csv.Json] ~v:"4294967295\n" Gendarme.uint32);
+  check int64 "uint64 1<" 42L ([%decode.Csv.Json] ~v:"42\n" Gendarme.uint64);
+  (* [uint64 2<] cannot be performed, as the underlying library has no uint64 support *)
+  check int32 "float32<" 1095069860l ([%decode.Csv.Json] ~v:"12.34" Gendarme.float32);
+  [%decode.Csv.Json] ~v:"1\n42" Gendarme.(map int32 int)
+  |> check (list (pair int32 int)) "int32 m<" [(1l, 42)]
+
+(** A few number tests with JSON *)
+let test_numbers_json (module Gendarme_json : JSON) () =
+  check string "int32 1>" "42" ([%encode.Json] ~v:42l Gendarme.int32);
+  check string "int32 2>" "-1" ([%encode.Json] ~v:(-1l) Gendarme.int32);
+  check string "int64 1>" "42" ([%encode.Json] ~v:42L Gendarme.int64);
+  check string "int64 2>" "-1" ([%encode.Json] ~v:(-1L) Gendarme.int64);
+  check string "uint32 1>" "42" ([%encode.Json] ~v:42l Gendarme.uint32);
+  check string "uint32 2>" "4294967295" ([%encode.Json] ~v:(-1l) Gendarme.uint32);
+  check string "uint64 1>" "42" ([%encode.Json] ~v:42L Gendarme.uint64);
+  (* [uint64 2>] cannot be performed, as the underlying library has no uint64 support *)
+  String.sub ([%encode.Json] ~v:1095069860l Gendarme.float32) 0 5
+  |> check string "float32>" "12.34";
+  check string "int32 m>" "{\"1\":42}" ([%encode.Json] ~v:[(1l, 42)] Gendarme.(map int32 int));
+  check int32 "int32 1<" 42l ([%decode.Json] ~v:"42" Gendarme.int32);
+  check int32 "int32 2<" (-1l) ([%decode.Json] ~v:"-1" Gendarme.int32);
+  check int64 "int64 1<" 42L ([%decode.Json] ~v:"42" Gendarme.int64);
+  check int64 "int64 2<" (-1L) ([%decode.Json] ~v:"-1" Gendarme.int64);
+  check int32 "uint32 1<" 42l ([%decode.Json] ~v:"42" Gendarme.uint32);
+  check int32 "uint32 2<" (-1l) ([%decode.Json] ~v:"4294967295" Gendarme.uint32);
+  check int64 "uint64 1<" 42L ([%decode.Json] ~v:"42" Gendarme.uint64);
+  (* [uint64 2<] cannot be performed, as the underlying library has no uint64 support *)
+  check int32 "float32<" 1095069860l ([%decode.Json] ~v:"12.34" Gendarme.float32);
+  [%decode.Json] ~v:"{\"1\":42}" Gendarme.(map int32 int)
+  |> check (list (pair int32 int)) "int32 m<" [(1l, 42)]
+
+(** A few number tests with MessagePack *)
+let test_numbers_msgpack () =
+  check string "int32 1>" "\210\000\000\000*" ([%encode.Msgpack] ~v:42l Gendarme.int32);
+  check string "int32 2>" "\210\255\255\255\255" ([%encode.Msgpack] ~v:(-1l) Gendarme.int32);
+  [%encode.Msgpack] ~v:42L Gendarme.int64
+  |> check string "int64 1>" "\211\000\000\000\000\000\000\000*";
+  [%encode.Msgpack] ~v:(-1L) Gendarme.int64
+  |> check string "int64 2>" "\211\255\255\255\255\255\255\255\255";
+  check string "uint32 1>" "\206\000\000\000*" ([%encode.Msgpack] ~v:42l Gendarme.uint32);
+  check string "uint32 2>" "\206\255\255\255\255" ([%encode.Msgpack] ~v:(-1l) Gendarme.uint32);
+  [%encode.Msgpack] ~v:42L Gendarme.uint64
+  |> check string "uint64 1>" "\207\000\000\000\000\000\000\000*";
+  [%encode.Msgpack] ~v:(-1L) Gendarme.uint64
+  |> check string "uint64 2>" "\207\255\255\255\255\255\255\255\255";
+  check string "float32>" "\202AEp\164" ([%encode.Msgpack] ~v:1095069860l Gendarme.float32);
+  [%encode.Msgpack] ~v:[(1l, 42)] Gendarme.(map int32 int)
+  |> check string "int32 m>" "\129\210\000\000\000\001*";
+  check int32 "int32 1<" 42l ([%decode.Msgpack] ~v:"\210\000\000\000*" Gendarme.int32);
+  check int32 "int32 2<" (-1l) ([%decode.Msgpack] ~v:"\210\255\255\255\255" Gendarme.int32);
+  [%decode.Msgpack] ~v:"\211\000\000\000\000\000\000\000*" Gendarme.int64
+  |> check int64 "int64 1<" 42L;
+  [%decode.Msgpack] ~v:"\211\255\255\255\255\255\255\255\255" Gendarme.int64
+  |> check int64 "int64 2<" (-1L);
+  check int32 "uint32 1<" 42l ([%decode.Msgpack] ~v:"\206\000\000\000*" Gendarme.uint32);
+  check int32 "uint32 2<" (-1l) ([%decode.Msgpack] ~v:"\206\255\255\255\255" Gendarme.uint32);
+  [%decode.Msgpack] ~v:"\207\000\000\000\000\000\000\000*" Gendarme.uint64
+  |> check int64 "uint64 1<" 42L;
+  [%decode.Msgpack] ~v:"\207\255\255\255\255\255\255\255\255" Gendarme.uint64
+  |> check int64 "uint64 2<" (-1L);
+  check int32 "float32<" 1095069860l ([%decode.Msgpack] ~v:"\202AEp\164" Gendarme.float32);
+  [%decode.Msgpack] ~v:"\129\210\000\000\000\001*" Gendarme.(map int32 int)
+  |> check (list (pair int32 int)) "int32 m<" [(1l, 42)]
+
+(** A few number tests with TOML *)
+let test_numbers_toml ((module Gendarme_toml : TOML) as m) () =
+  check string "int32 1>" "__value = 42\n" ([%encode.Toml] ~v:42l Gendarme.int32);
+  check string "int32 2>" "__value = -1\n" ([%encode.Toml] ~v:(-1l) Gendarme.int32);
+  check string "int64 1>" "__value = 42\n" ([%encode.Toml] ~v:42L Gendarme.int64);
+  check string "int64 2>" "__value = -1\n" ([%encode.Toml] ~v:(-1L) Gendarme.int64);
+  check string "uint32 1>" "__value = 42\n" ([%encode.Toml] ~v:42l Gendarme.uint32);
+  check string "uint32 2>" "__value = 4294967295\n" ([%encode.Toml] ~v:(-1l) Gendarme.uint32);
+  check string "uint64 1>" "__value = 42\n" ([%encode.Toml] ~v:42L Gendarme.uint64);
+  (* [uint64 2>] cannot be performed, as the underlying library has no uint64 support *)
+  String.sub ([%encode.Toml] ~v:1095069860l Gendarme.float32) 0 15
+  |> check string "float32>" "__value = 12.34";
+  let v = if m == toml_toml then "1 = 42\n" else "\"1\" = 42\n" in
+  check string "int32 m>" v ([%encode.Toml] ~v:[(1l, 42)] Gendarme.(map int32 int));
+  check int32 "int32 1<" 42l ([%decode.Toml] ~v:"__value = 42" Gendarme.int32);
+  check int32 "int32 2<" (-1l) ([%decode.Toml] ~v:"__value = -1" Gendarme.int32);
+  check int64 "int64 1<" 42L ([%decode.Toml] ~v:"__value = 42" Gendarme.int64);
+  check int64 "int64 2<" (-1L) ([%decode.Toml] ~v:"__value = -1" Gendarme.int64);
+  check int32 "uint32 1<" 42l ([%decode.Toml] ~v:"__value = 42" Gendarme.uint32);
+  check int32 "uint32 2<" (-1l) ([%decode.Toml] ~v:"__value = 4294967295" Gendarme.uint32);
+  check int64 "uint64 1<" 42L ([%decode.Toml] ~v:"__value = 42" Gendarme.uint64);
+  (* [uint64 2<] cannot be performed, as the underlying library has no uint64 support *)
+  check int32 "float32<" 1095069860l ([%decode.Toml] ~v:"__value = 12.34" Gendarme.float32);
+  (* An implementation bug in the Toml library prevents us to perform the [int32 m<] test *)
+  if m != toml_toml then
+    check (list (pair int32 int)) "int32 m<" [(1l, 42)] ([%decode.Toml] ~v Gendarme.(map int32 int))
+
+(** A few number tests with YAML *)
+let test_numbers_yaml () =
+  check string "int32 1>" "42\n" ([%encode.Yaml] ~v:42l Gendarme.int32);
+  check string "int32 2>" "-1\n" ([%encode.Yaml] ~v:(-1l) Gendarme.int32);
+  check string "int64 1>" "42\n" ([%encode.Yaml] ~v:42L Gendarme.int64);
+  check string "int64 2>" "-1\n" ([%encode.Yaml] ~v:(-1L) Gendarme.int64);
+  check string "uint32 1>" "42\n" ([%encode.Yaml] ~v:42l Gendarme.uint32);
+  check string "uint32 2>" "4294967295\n" ([%encode.Yaml] ~v:(-1l) Gendarme.uint32);
+  check string "uint64 1>" "42\n" ([%encode.Yaml] ~v:42L Gendarme.uint64);
+  (* [uint64 2>] cannot be performed, as the underlying library has no uint64 support *)
+  String.sub ([%encode.Yaml] ~v:1095069860l Gendarme.float32) 0 5
+  |> check string "float32>" "12.34" ;
+  check string "int32 m>" "\"1\": 42\n" ([%encode.Yaml] ~v:[(1l, 42)] Gendarme.(map int32 int));
+  check int32 "int32 1<" 42l ([%decode.Yaml] ~v:"42" Gendarme.int32);
+  check int32 "int32 2<" (-1l) ([%decode.Yaml] ~v:"-1" Gendarme.int32);
+  check int64 "int64 1<" 42L ([%decode.Yaml] ~v:"42" Gendarme.int64);
+  check int64 "int64 2<" (-1L) ([%decode.Yaml] ~v:"-1" Gendarme.int64);
+  check int32 "uint32 1<" 42l ([%decode.Yaml] ~v:"42" Gendarme.uint32);
+  check int32 "uint32 2<" (-1l) ([%decode.Yaml] ~v:"4294967295" Gendarme.uint32);
+  check int64 "uint64 1<" 42L ([%decode.Yaml] ~v:"42" Gendarme.uint64);
+  (* [uint64 2>] cannot be performed, as the underlying library has no uint64 support *)
+  check int32 "float32<" 1095069860l ([%decode.Yaml] ~v:"12.34" Gendarme.float32);
+  [%decode.Yaml] ~v:"\"1\": 42" Gendarme.(map int32 int)
+  |> check (list (pair int32 int)) "int32 m<" [(1l, 42)]
+
 (** This module defines interesting cases to check record marshalling *)
 module M1' (Gendarme_json : JSON) (Gendarme_toml : TOML) = struct
   include Gendarme_json.Prelude
@@ -1666,7 +1852,7 @@ let test_variant_format () =
   check string "t6 1>" "42" M.([%encode.Json] ~v:v6 t6);
   check string "t6 2>" "[12,\"baz\"]" M.([%encode.Json] ~v:v6' t6);
   check bool "t7 1<" true M.([%decode.Json] ~v:"42" t7 = v7);
-  (* The [t7 2] cannot be performed, as there is an inherent ambiguity in the boxing of values *)
+  (* [t7 2] cannot be performed, as there is an inherent ambiguity in the boxing of values *)
   check string "t7 1>" "42" M.([%encode.Json] ~v:v7 t7);
   check string "t7 2>" "42" M.([%encode.Json] ~v:v7' t7)
 
@@ -1731,6 +1917,14 @@ let () =
       ("test_simple_types_msgpack", `Quick, test_simple_types_msgpack)::
       modularize ("test_simple_types_toml", `Quick, test_simple_types_toml) toml @
       [("test_simple_types_yaml", `Quick, test_simple_types_yaml)]);
+    ("numbers",
+      ("test_numbers_cbor", `Quick, test_numbers_cbor)::
+      ("test_numbers_csv", `Quick, test_numbers_csv)::
+      ("test_numbers_csv_json", `Quick, test_numbers_csv_json)::
+      modularize ("test_numbers_json", `Quick, test_numbers_json) json @
+      ("test_numbers_msgpack", `Quick, test_numbers_msgpack)::
+      modularize ("test_numbers_toml", `Quick, test_numbers_toml) toml @
+      [("test_numbers_yaml", `Quick, test_numbers_yaml)]);
     ("records",
       ("test_records_cbor", `Quick, test_records_cbor)::
       ("test_records_csv", `Quick, test_records_csv)::

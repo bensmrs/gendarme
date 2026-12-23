@@ -3,8 +3,8 @@ open Gendarme
 
 module%encoder M = struct
   let rec marshal : type a. ?v:a -> a ty -> t = fun ?v ty -> match%marshaller ty () with
-    | Int -> `Int (get ?v ty)
-    | Float -> `Float (get ?v ty)
+    | [%int] -> `Int [%v]
+    | [%float] -> `Float [%v]
     | String -> `Text (get ?v ty)
     | Bool -> `Bool (get ?v ty)
     | List a -> `Array (get ?v ty |> List.map (fun v -> marshal ~v a))
@@ -14,11 +14,11 @@ module%encoder M = struct
     | Map (a, b) -> `Map (get ?v ty |> List.map (fun (k, v) -> (marshal ~v:k a, marshal ~v b)))
 
   let rec unmarshal : type a. ?v:t -> a ty -> a = fun ?v ty -> match%unmarshaller ty (), v with
-    | Int, Some (`Int i) -> i
-    | Int, Some (`Bool b) -> Bool.to_int b
-    | Float, Some (`Float f) -> f
-    | Float, Some (`Int i) -> Float.of_int i
-    | Float, Some (`Bool b) -> Bool.to_float b
+    | [%int], Some (`Int i) -> i
+    | [%int], Some (`Bool b) -> Bool.to_int b
+    | [%float], Some (`Float f) -> f
+    | [%float], Some (`Int i) -> Float.of_int i
+    | [%float], Some (`Bool b) -> Bool.to_float b
     | String, Some (`Text s) -> s
     | String, Some (`Int i) -> Int.to_string i
     | String, Some (`Float f) -> Float.to_string f

@@ -3,29 +3,22 @@ open Gendarme
 
 module%encoder M = struct
   let rec marshal : type a. ?v:a -> a ty -> t = fun ?v ty -> match%marshaller ty () with
-    | Int -> TomlInteger (get ?v ty)
-    | Float -> TomlFloat (get ?v ty)
+    | [%int] -> TomlInteger [%v]
+    | [%float] -> TomlFloat [%v]
     | String -> TomlString (get ?v ty)
     | Bool -> TomlBoolean (get ?v ty)
     | List a -> TomlArray (get ?v ty |> List.map (fun v -> marshal ~v a))
     | Option a -> TomlArray (get ?v ty |> Option.map (fun v -> marshal ~v a) |> Option.to_list)
     | [%tuple] -> TomlArray [%v]
     | Object o -> TomlTable (assoc t ?v o |> List.map (fun (k, v) -> (k, unpack v)))
-    | Map (a, b) -> begin match a () with
-        | Int -> TomlTable (get ?v ty |> List.map (fun (k, v) -> (Int.to_string k, marshal ~v b)))
-        | Float ->
-            TomlTable (get ?v ty |> List.map (fun (k, v) -> (Float.to_string k, marshal ~v b)))
-        | String -> TomlTable (get ?v ty |> List.map (fun (k, v) -> (k, marshal ~v b)))
-        | Bool -> TomlTable (get ?v ty |> List.map (fun (k, v) -> (Bool.to_string k, marshal ~v b)))
-        | _ -> pair a b |> list |> marshal ?v
-      end
+    | [%map] -> TomlTable [%v]
 
   let rec unmarshal : type a. ?v:t -> a ty -> a = fun ?v ty -> match%unmarshaller ty (), v with
-    | Int, Some (TomlInteger i) -> i
-    | Int, Some (TomlBoolean b) -> Bool.to_int b
-    | Float, Some (TomlFloat f) -> f
-    | Float, Some (TomlInteger i) -> Float.of_int i
-    | Float, Some (TomlBoolean b) -> Bool.to_float b
+    | [%int], Some (TomlInteger i) -> i
+    | [%int], Some (TomlBoolean b) -> Bool.to_int b
+    | [%float], Some (TomlFloat f) -> f
+    | [%float], Some (TomlInteger i) -> Float.of_int i
+    | [%float], Some (TomlBoolean b) -> Bool.to_float b
     | String, Some (TomlString s) -> s
     | String, Some (TomlInteger i) -> Int.to_string i
     | String, Some (TomlFloat f) -> Float.to_string f
@@ -37,13 +30,7 @@ module%encoder M = struct
     | [%tuple], Some (TomlArray [%v]) -> .
     | Object o, Some (TomlTable l | TomlInlineTable l) ->
         List.map (fun (k, v) -> (k, pack v)) l |> deassoc t o
-    | Map (a, b), Some (TomlTable l | TomlInlineTable l) -> begin match a () with
-        | Int -> List.map (fun (k, v) -> (cast int_of_string k, unmarshal ~v b)) l
-        | Float -> List.map (fun (k, v) -> (cast Float.of_string k, unmarshal ~v b)) l
-        | String -> List.map (fun (k, v) -> (k, unmarshal ~v b)) l
-        | Bool -> List.map (fun (k, v) -> (cast bool_of_string k, unmarshal ~v b)) l
-        | _ -> raise Unimplemented_case
-      end
+    | [%map], Some (TomlTable [%v] | TomlInlineTable [%v]) -> .
 end
 
 (** Our marshaller handles values well, but TOML is table-based, so additional wrapping is

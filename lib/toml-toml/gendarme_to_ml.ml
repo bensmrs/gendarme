@@ -6,7 +6,14 @@ module%encoder M = struct
   let rec marshal_list : type a. ?v:a list -> a ty -> a list ty -> Toml.Types.array
                        = fun ?v a ty -> match a () with
     | Int -> NodeInt (get ?v ty)
+    | Int32 -> NodeInt (get ?v ty |> List.map Int32.to_int)
+    | Int64 -> NodeInt (get ?v ty |> List.map Int64.to_int)
+    | Uint32 ->
+        NodeInt (get ?v ty |> List.map (fun i -> Int32.unsigned_to_int i |> Cast.Option.get))
+    | Uint64 ->
+        NodeInt (get ?v ty |> List.map (fun i -> Int64.unsigned_to_int i |> Cast.Option.get))
     | Float -> NodeFloat (get ?v ty)
+    | Float32 -> NodeFloat (get ?v ty |> List.map Int32.float_of_bits)
     | String -> NodeString (get ?v ty)
     | Bool -> NodeBool (get ?v ty)
     | List _ | Alt _ | Tuple2 _ | Tuple3 _ | Tuple4 _ | Tuple5 _ | Tuple6 _ | Tuple7 _ | Tuple8 _ ->
@@ -24,8 +31,8 @@ module%encoder M = struct
     | _ -> raise Unimplemented_case
 
   and marshal : type a. ?v:a -> a ty -> t = fun ?v ty -> match%marshaller ty () with
-    | Int -> TInt (get ?v ty)
-    | Float -> TFloat (get ?v ty)
+    | [%int] -> TInt [%v]
+    | [%float] -> TFloat [%v]
     | String -> TString (get ?v ty)
     | Bool -> TBool (get ?v ty)
     | List a -> TArray (marshal_list ?v a ty)
@@ -68,37 +75,33 @@ module%encoder M = struct
     | Object o -> TTable (assoc t ?v o
                           |> List.map (fun (k, v) -> (Toml.Types.Table.Key.of_string k, unpack v))
                           |> List.to_seq |> Toml.Types.Table.of_seq)
-    | Map (a, b) -> begin match a () with
-        | Int ->
+    | Map (a, b) -> match a () with
+        | (Int | Int32 | Int64 | Uint32 | Uint64 | Float | Float32 | String | Bool) ->
             TTable (get ty ?v
                     |> List.map (fun (k, v) ->
-                         (Int.to_string k |> Toml.Types.Table.Key.of_string, marshal ~v b))
-                    |> List.to_seq |> Toml.Types.Table.of_seq)
-        | Float ->
-            TTable (get ty ?v
-                    |> List.map (fun (k, v) ->
-                         (Float.to_string k |> Toml.Types.Table.Key.of_string, marshal ~v b))
-                    |> List.to_seq |> Toml.Types.Table.of_seq)
-        | String ->
-            TTable (get ty ?v
-                    |> List.map (fun (k, v) -> (Toml.Types.Table.Key.of_string k, marshal ~v b))
-                    |> List.to_seq |> Toml.Types.Table.of_seq)
-        | Bool ->
-            TTable (get ty ?v
-                    |> List.map (fun (k, v) ->
-                         (Bool.to_string k |> Toml.Types.Table.Key.of_string, marshal ~v b))
+                         (Gendarme.to_string a k |> Toml.Types.Table.Key.of_string, marshal ~v b))
                     |> List.to_seq |> Toml.Types.Table.of_seq)
         | _ -> pair a b |> list |> marshal ?v
-      end
 
   (** Same here *)
   let rec unmarshal_list : type a. v:Toml.Types.array -> a ty -> a list
                          = fun ~v ty -> match ty (), v with
     | Int, NodeInt l -> l
+    | Int32, NodeInt l -> List.map Int32.of_int l
+    | Int64, NodeInt l -> List.map Int64.of_int l
+    | Uint32, NodeInt l -> List.map Int32.of_int l
+    | Uint64, NodeInt l -> List.map Int64.of_int l
     | Int, NodeBool l -> List.map Bool.to_int l
+    | Int32, NodeBool l -> List.map (fun b -> Bool.to_int b |> Int32.of_int) l
+    | Int64, NodeBool l -> List.map (fun b -> Bool.to_int b |> Int64.of_int) l
+    | Uint32, NodeBool l -> List.map (fun b -> Bool.to_int b |> Int32.of_int) l
+    | Uint64, NodeBool l -> List.map (fun b -> Bool.to_int b |> Int64.of_int) l
     | Float, NodeFloat l -> l
     | Float, NodeInt l -> List.map Float.of_int l
     | Float, NodeBool l -> List.map Bool.to_float l
+    | Float32, NodeFloat l -> List.map Int32.bits_of_float l
+    | Float32, NodeInt l -> List.map (fun i -> Float.of_int i |> Int32.bits_of_float) l
+    | Float32, NodeBool l -> List.map (fun b -> Bool.to_float b |> Int32.bits_of_float) l
     | String, NodeString l -> l
     | String, NodeInt l -> List.map Int.to_string l
     | String, NodeFloat l -> List.map Float.to_string l
@@ -115,11 +118,11 @@ module%encoder M = struct
     | _ -> raise Unimplemented_case
 
   and unmarshal : type a. ?v:t -> a ty -> a = fun ?v ty -> match%unmarshaller ty (), v with
-    | Int, Some (TInt i) -> i
-    | Int, Some (TBool b) -> Bool.to_int b
-    | Float, Some (TFloat f) -> f
-    | Float, Some (TInt i) -> Float.of_int i
-    | Float, Some (TBool b) -> Bool.to_float b
+    | [%int], Some (TInt i) -> i
+    | [%int], Some (TBool b) -> Bool.to_int b
+    | [%float], Some (TFloat f) -> f
+    | [%float], Some (TInt i) -> Float.of_int i
+    | [%float], Some (TBool b) -> Bool.to_float b
     | String, Some (TString s) -> s
     | String, Some (TInt i) -> Int.to_string i
     | String, Some (TFloat f) -> Float.to_string f
@@ -159,21 +162,10 @@ module%encoder M = struct
         Toml.Types.Table.bindings tb
         |> List.map (fun (k, v) -> (Toml.Types.Table.Key.to_string k, pack v)) |> deassoc t o
     | Map (a, b), Some (TTable tb) -> begin match a () with
-        | Int ->
+        | (Int | Int32 | Int64 | Uint32 | Uint64 | Float | Float32 | String | Bool) ->
             Toml.Types.Table.bindings tb
             |> List.map (fun (k, v) ->
-                 (Toml.Types.Table.Key.to_string k |> cast int_of_string, unmarshal ~v b))
-        | Float ->
-            Toml.Types.Table.bindings tb
-            |> List.map (fun (k, v) ->
-                 (Toml.Types.Table.Key.to_string k |> cast Float.of_string, unmarshal ~v b))
-        | String ->
-            Toml.Types.Table.bindings tb
-            |> List.map (fun (k, v) -> (Toml.Types.Table.Key.to_string k, unmarshal ~v b))
-        | Bool ->
-            Toml.Types.Table.bindings tb
-            |> List.map (fun (k, v) ->
-                 (Toml.Types.Table.Key.to_string k |> cast bool_of_string, unmarshal ~v b))
+                 (Toml.Types.Table.Key.to_string k |> of_string a, unmarshal ~v b))
         | _ -> raise Unimplemented_case
       end
 end

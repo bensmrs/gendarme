@@ -200,6 +200,21 @@ let declare_encoder_ext =
     [("marshal.encoder", false, false); ("marshal.encoder.partial", true, true);
      ("marshal.encoder.unsafe", false, true)]
 
+(** Build a generic marshaller match case *)
+let build_generic_marshaller ty { pc_lhs; pc_guard; pc_rhs } (name, fs) =
+  let loc = pc_lhs.ppat_loc in
+  let pc_lhs = ppat_construct ~loc (lident_t ~loc name) None in
+  let subst = object
+    inherit Ast_traverse.map as super
+    method! expression = function
+      | { pexp_desc = Pexp_extension ({ txt; loc }, PStr []); _ } ->
+          let e =
+            pexp_apply ~loc (evar ~loc "get") [(Optional "v", evar ~loc txt); (Nolabel, ty)] in
+          List.fold_left (fun acc f -> eapply ~loc (evar ~loc f) [acc]) e fs
+      | e -> super#expression e
+  end in
+  { pc_lhs; pc_guard; pc_rhs = subst#expression pc_rhs }
+
 (** Build a tuple marshaller match case *)
 let build_tuple_marshaller ty { pc_lhs; pc_guard; pc_rhs } i =
   let n = i + 2 in
@@ -217,7 +232,7 @@ let build_tuple_marshaller ty { pc_lhs; pc_guard; pc_rhs } i =
   let subst = object
     inherit Ast_traverse.map as super
     method! expression = function
-      | { pexp_desc = Pexp_extension ({ txt; _ }, PStr []); _ } ->
+      | { pexp_desc = Pexp_extension ({ txt; loc }, PStr []); _ } ->
           let expr =
             pexp_apply ~loc (evar ~loc "get") [(Optional "v", evar ~loc txt); (Nolabel, ty)] in
           pexp_let ~loc Nonrecursive [value_binding ~loc ~pat ~expr] tuple
@@ -225,15 +240,61 @@ let build_tuple_marshaller ty { pc_lhs; pc_guard; pc_rhs } i =
   end in
   { pc_lhs; pc_guard; pc_rhs = subst#expression pc_rhs }
 
+(** Build a map marshaller match case *)
+let build_map_marshaller ty { pc_lhs; pc_guard; pc_rhs } =
+  let loc = pc_lhs.ppat_loc in
+  let pat = ppat_tuple ~loc [pvar ~loc "%0"; pvar ~loc "%1"] in
+  let vpat = ppat_tuple ~loc [pvar ~loc "%0'"; pvar ~loc "%1'"] in
+  let pc_lhs = ppat_construct ~loc (lident_t ~loc "Map") (Some pat) in
+  let loc = pc_rhs.pexp_loc in
+  let lhs =
+    List.fold_left (fun acc c -> ppat_or ~loc (ppat_construct ~loc (lident_t ~loc c) None) acc)
+                   (ppat_construct ~loc (lident_t ~loc "Int") None)
+                   ["Int32"; "Int64"; "Uint32"; "Uint64"; "Float"; "Float32"; "String"; "Bool"] in
+  let v = ref "v" in
+  let subst = object
+    inherit Ast_traverse.map as super
+    method! expression = function
+      | { pexp_desc = Pexp_extension ({ txt; loc }, PStr []); _ } ->
+          v := txt;
+          eapply ~loc (evar ~loc "List.map") [
+            pexp_fun ~loc Nolabel None vpat (pexp_tuple ~loc [
+              eapply ~loc (evar ~loc "to_string") [evar ~loc "%0"; evar ~loc "%0'"];
+              pexp_apply ~loc (evar ~loc "marshal") [
+                (Labelled "v", evar ~loc "%1'"); (Nolabel, evar ~loc "%1")]]);
+            pexp_apply ~loc (evar ~loc "get") [(Optional "v", evar ~loc txt); (Nolabel, ty)]]
+      | e -> super#expression e
+  end in
+  let rhs = pexp_apply ~loc (evar ~loc "marshal") [
+    (Optional "v", evar ~loc !v);
+    (Nolabel, eapply ~loc (evar ~loc "list") [eapply ~loc (evar ~loc "pair") [evar ~loc "%0";
+                                                                              evar ~loc "%1"]])] in
+  let pc_rhs = pexp_match ~loc (eapply ~loc (evar ~loc "%0") [eunit ~loc])
+    [case ~lhs ~guard:None ~rhs:(subst#expression pc_rhs);
+     case ~lhs:(ppat_any ~loc) ~guard:None ~rhs] in
+  { pc_lhs; pc_guard; pc_rhs }
+
 (** Rewrite match%marshaller *)
 let rewrite_marshaller ~loc ~path:_ ({ pexp_desc; _ } as e) =
   match pexp_desc with
   | Pexp_match (e', cases) ->
       let ty = pexp_fun ~loc Nolabel None (punit ~loc) e' in
       let rec rewrite_rec acc = function
+        | { pc_lhs = { ppat_desc = Ppat_extension ({ txt = "int"; _ }, PStr []); _ }; _ }
+          as hd::tl ->
+            let cases = [("Int", []); ("Int32", ["Int32.to_int"]); ("Int64", ["Int64.to_int"]);
+                         ("Uint32", ["Int32.unsigned_to_int"; "Cast.Option.get"]);
+                         ("Uint64", ["Int64.unsigned_to_int"; "Cast.Option.get"])] in
+            rewrite_rec (List.rev_append (List.map (build_generic_marshaller ty hd) cases) acc) tl
+        | { pc_lhs = { ppat_desc = Ppat_extension ({ txt = "float"; _ }, PStr []); _ }; _ }
+          as hd::tl ->
+            let cases = [("Float", []); ("Float32", ["Int32.float_of_bits"])] in
+            rewrite_rec (List.rev_append (List.map (build_generic_marshaller ty hd) cases) acc) tl
         | { pc_lhs = { ppat_desc = Ppat_extension ({ txt = "tuple"; _ }, PStr []); _ }; _ }
           as hd::tl ->
             rewrite_rec (List.rev_append (build_tuple_marshaller ty hd |> List.init 4) acc) tl
+        | { pc_lhs = { ppat_desc = Ppat_extension ({ txt = "map"; _ }, PStr []); _ }; _ }
+          as hd::tl -> rewrite_rec (build_map_marshaller ty hd::acc) tl
         | hd::tl -> rewrite_rec (hd::acc) tl
         | [] -> acc in
       let rhs =
@@ -250,6 +311,13 @@ let declare_marshaller =
   Extension.(declare "marshaller" Context.expression) Ast_pattern.(single_expr_payload __)
     rewrite_marshaller
 
+(** Build a generic unmarshaller match case *)
+let build_generic_unmarshaller ~loc p { pc_guard; pc_rhs; _ } (name, fs) =
+  let pc_lhs = ppat_tuple ~loc [ppat_construct ~loc (lident_t ~loc name) None; p] in
+  let loc = pc_rhs.pexp_loc in
+  let pc_rhs = List.fold_left (fun acc f -> eapply ~loc (evar ~loc f) [acc]) pc_rhs fs in
+  { pc_lhs; pc_guard; pc_rhs }
+
 (** Build a tuple unmarshaller match case *)
 let build_tuple_unmarshaller ~loc p { pc_guard; pc_rhs; _ } i =
   let n = i + 2 in
@@ -260,7 +328,7 @@ let build_tuple_unmarshaller ~loc p { pc_guard; pc_rhs; _ } i =
   let subst = object
     inherit Ast_traverse.map as super
     method! pattern = function
-      | { ppat_desc = Ppat_extension (_, PStr []); _ } -> plist ~loc vpat_vars
+      | { ppat_desc = Ppat_extension ({ loc; _ }, PStr []); _ } -> plist ~loc vpat_vars
       | p -> super#pattern p
   end in
   let loc = pc_rhs.pexp_loc in
@@ -270,16 +338,61 @@ let build_tuple_unmarshaller ~loc p { pc_guard; pc_rhs; _ } i =
        (Nolabel, evar ~loc ("%" ^ string_of_int i))]) |> pexp_tuple ~loc in
   { pc_lhs = subst#pattern pc_lhs; pc_guard; pc_rhs }
 
+(** Build a map unmarshaller match case *)
+let build_map_unmarshaller ~loc p { pc_guard; pc_rhs; _ } =
+  let pat = ppat_tuple ~loc [pvar ~loc "%0"; pvar ~loc "%1"] in
+  let vpat = ppat_tuple ~loc [pvar ~loc "%0'"; pvar ~loc "%1'"] in
+  let pc_lhs = ppat_tuple ~loc [ppat_construct ~loc (lident_t ~loc "Map") (Some pat); p] in
+  let subst = object
+    inherit Ast_traverse.map as super
+    method! pattern = function
+      | { ppat_desc = Ppat_extension ({ loc; _ }, PStr []); _ } -> pvar ~loc "%l"
+      | p -> super#pattern p
+  end in
+  let loc = pc_rhs.pexp_loc in
+  let lhs =
+    List.fold_left (fun acc c -> ppat_or ~loc (ppat_construct ~loc (lident_t ~loc c) None) acc)
+                   (ppat_construct ~loc (lident_t ~loc "Int") None)
+                   ["Int32"; "Int64"; "Uint32"; "Uint64"; "Float"; "Float32"; "String"; "Bool"] in
+  let rhs = eapply ~loc (evar ~loc "List.map") [
+    pexp_fun ~loc Nolabel None vpat (pexp_tuple ~loc [
+      eapply ~loc (evar ~loc "of_string") [evar ~loc "%0"; evar ~loc "%0'"];
+      pexp_apply ~loc (evar ~loc "unmarshal") [(Labelled "v", evar ~loc "%1'");
+                                               (Nolabel, evar ~loc "%1")]]);
+    evar ~loc "%l"] in
+  let pc_rhs = pexp_match ~loc (eapply ~loc (evar ~loc "%0") [eunit ~loc]) [
+    case ~lhs ~guard:None ~rhs;
+    case ~lhs:(ppat_any ~loc) ~guard:None ~rhs:(eapply ~loc (evar ~loc "raise")
+         [pexp_construct ~loc (lident_t ~loc "Unimplemented_case") None])] in
+  { pc_lhs = subst#pattern pc_lhs; pc_guard; pc_rhs }
+
 (** Rewrite match%unmarshaller *)
 let rewrite_unmarshaller ~loc ~path:_ ({ pexp_desc; _ } as e) =
   match pexp_desc with
   | Pexp_match ({ pexp_desc = Pexp_tuple (e'::e''::[]); _ } as tup, cases) ->
       let ty = pexp_fun ~loc Nolabel None (punit ~loc) e' in
       let rec rewrite_rec acc = function
+        | { pc_lhs = { ppat_desc = Ppat_tuple [{ ppat_desc = Ppat_extension ({ txt = "int"; loc },
+                                                                             PStr []); _ }; p]; _ };
+            _ } as hd::tl ->
+            let cases = [("Int", []); ("Int32", ["Int32.of_int"]); ("Int64", ["Int64.of_int"]);
+                         ("Uint32", ["Int32.of_int"]); ("Uint64", ["Int64.of_int"])] in
+            rewrite_rec
+              (List.rev_append (List.map (build_generic_unmarshaller ~loc p hd) cases) acc) tl
+        | { pc_lhs = { ppat_desc = Ppat_tuple [{ ppat_desc = Ppat_extension ({ txt = "float"; loc },
+                                                                             PStr []); _ }; p]; _ };
+            _ } as hd::tl ->
+            let cases = [("Float", []); ("Float32", ["Int32.bits_of_float"])] in
+            rewrite_rec
+              (List.rev_append (List.map (build_generic_unmarshaller ~loc p hd) cases) acc) tl
         | { pc_lhs = { ppat_desc = Ppat_tuple [{ ppat_desc = Ppat_extension ({ txt = "tuple"; loc },
                                                                              PStr []); _ }; p]; _ };
             pc_rhs = { pexp_desc = Pexp_unreachable; _ }; _ } as hd::tl ->
             rewrite_rec (List.rev_append (build_tuple_unmarshaller ~loc p hd |> List.init 7) acc) tl
+        | { pc_lhs = { ppat_desc = Ppat_tuple [{ ppat_desc = Ppat_extension ({ txt = "map"; loc },
+                                                                             PStr []); _ }; p]; _ };
+            pc_rhs = { pexp_desc = Pexp_unreachable; _ }; _ } as hd::tl ->
+            rewrite_rec (build_map_unmarshaller ~loc p hd::acc) tl
         | hd::tl -> rewrite_rec (hd::acc) tl
         | [] -> acc in
       let rhs =
