@@ -1,6 +1,6 @@
 (lang dune 3.18)
 (name gendarme)
-(version 0.7.0)
+(version 1.0.0)
 (generate_opam_files true)
 (license MIT)
 (authors "Benjamin Somers <benjamin.somers@imt-atlantique.fr>")
