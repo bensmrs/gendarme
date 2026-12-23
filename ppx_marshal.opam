@@ -18,6 +18,7 @@ depends: [
   "gendarme-ezjsonm" {= version & with-test}
   "gendarme-msgpack" {= version & with-test}
   "gendarme-otoml" {= version & with-test}
+  "gendarme-sexp" {= version & with-test}
   "gendarme-to-ml" {= version & with-test}
   "gendarme-yaml" {= version & with-test}
   "gendarme-yojson" {= version & with-test}

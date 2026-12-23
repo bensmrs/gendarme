@@ -217,6 +217,34 @@ let test_simple_types_msgpack () =
   [%decode.Msgpack] ~v:"\144" Gendarme.(pair int string |> list)
   |> check (pair int string |> list) "(int * string) list 2<" []
 
+(** A few simple tests with S-Expressions *)
+let test_simple_types_sexp () =
+  check string "int>" "42" ([%encode.Sexp] ~v:42 Gendarme.int);
+  check string "string>" "42" ([%encode.Sexp] ~v:"42" Gendarme.string);
+  check string "bool>" "true" ([%encode.Sexp] ~v:true Gendarme.bool);
+  check string "float list>" "(1.2 3.4)" ([%encode.Sexp] ~v:[1.2; 3.4] Gendarme.(list float));
+  check (list int) "int list<" [1; 2; 3; 4] ([%decode.Sexp] ~v:"(1 2 3 4)" Gendarme.(list int));
+  check string "empty list>" "()" ([%encode.Sexp] ~v:[] Gendarme.(list int));
+  check (list int) "empty list<" [] ([%decode.Sexp] ~v:"()" Gendarme.(list int));
+  let v = [%encode.Sexp] ~v:42 Gendarme.int in
+  check (float 1e-8) "int>float" 42. ([%decode.Sexp] ~v Gendarme.float);
+  check string "int option 1>" "42" ([%encode.Sexp] ~v:(Some 42) Gendarme.(option int));
+  check string "int option 2>" "()" ([%encode.Sexp] ~v:None Gendarme.(option int));
+  check (option int) "int option 1<" (Some 42) ([%decode.Sexp] ~v:"42" Gendarme.(option int));
+  check (option int) "int option 2<" None ([%decode.Sexp] ~v:"()" Gendarme.(option int));
+  [%encode.Sexp] ~v:(1, "b", 3) Gendarme.(triple int string int)
+  |> check string "int * string * int>" "(1 b 3)";
+  [%decode.Sexp] ~v:"(1 b 3)" Gendarme.(triple int string int)
+  |> check (triple int string int) "int * string * int<" (1, "b", 3);
+  [%encode.Sexp] ~v:[(42, "foo"); (123, "bar")] Gendarme.(pair int string |> list)
+  |> check string "(int * string) list 1>" "((42 foo)(123 bar))";
+  [%decode.Sexp] ~v:"((42 foo)(123 bar))" Gendarme.(pair int string |> list)
+  |> check (pair int string |> list) "(int * string) list 1<" [(42, "foo"); (123, "bar")];
+  [%encode.Sexp] ~v:[] Gendarme.(pair int string |> list)
+  |> check string "(int * string) list 2>" "()";
+  [%decode.Sexp] ~v:"()" Gendarme.(pair int string |> list)
+  |> check (pair int string |> list) "(int * string) list 2<" []
+
 (** A few simple tests with TOML *)
 let test_simple_types_toml ((module Gendarme_toml : TOML) as m) () =
   check string "int>" "__value = 42\n" ([%encode.Toml] ~v:42 Gendarme.int);
@@ -416,6 +444,30 @@ let test_numbers_msgpack () =
   [%decode.Msgpack] ~v:"\129\210\000\000\000\001*" Gendarme.(map int32 int)
   |> check (list (pair int32 int)) "int32 m<" [(1l, 42)]
 
+(** A few number tests with S-Expressions *)
+let test_numbers_sexp () =
+  check string "int32 1>" "42" ([%encode.Sexp] ~v:42l Gendarme.int32);
+  check string "int32 2>" "-1" ([%encode.Sexp] ~v:(-1l) Gendarme.int32);
+  check string "int64 1>" "42" ([%encode.Sexp] ~v:42L Gendarme.int64);
+  check string "int64 2>" "-1" ([%encode.Sexp] ~v:(-1L) Gendarme.int64);
+  check string "uint32 1>" "42" ([%encode.Sexp] ~v:42l Gendarme.uint32);
+  check string "uint32 2>" "4294967295" ([%encode.Sexp] ~v:(-1l) Gendarme.uint32);
+  check string "uint64 1>" "42" ([%encode.Sexp] ~v:42L Gendarme.uint64);
+  (* [uint64 2>] cannot be performed, as the underlying library has no uint64 support *)
+  check string "float32>" "12.34" (String.sub ([%encode.Sexp] ~v:1095069860l Gendarme.float32) 0 5);
+  check string "int32 m>" "((1 42))" ([%encode.Sexp] ~v:[(1l, 42)] Gendarme.(map int32 int));
+  check int32 "int32 1<" 42l ([%decode.Sexp] ~v:"42" Gendarme.int32);
+  check int32 "int32 2<" (-1l) ([%decode.Sexp] ~v:"-1" Gendarme.int32);
+  check int64 "int64 1<" 42L ([%decode.Sexp] ~v:"42" Gendarme.int64);
+  check int64 "int64 2<" (-1L) ([%decode.Sexp] ~v:"-1" Gendarme.int64);
+  check int32 "uint32 1<" 42l ([%decode.Sexp] ~v:"42" Gendarme.uint32);
+  check int32 "uint32 2<" (-1l) ([%decode.Sexp] ~v:"4294967295" Gendarme.uint32);
+  check int64 "uint64 1<" 42L ([%decode.Sexp] ~v:"42" Gendarme.uint64);
+  (* [uint64 2<] cannot be performed, as the underlying library has no uint64 support *)
+  check int32 "float32<" 1095069860l ([%decode.Sexp] ~v:"12.34" Gendarme.float32);
+  [%decode.Sexp] ~v:"((1 42))" Gendarme.(map int32 int)
+  |> check (list (pair int32 int)) "int32 m<" [(1l, 42)]
+
 (** A few number tests with TOML *)
 let test_numbers_toml ((module Gendarme_toml : TOML) as m) () =
   check string "int32 1>" "__value = 42\n" ([%encode.Toml] ~v:42l Gendarme.int32);
@@ -473,26 +525,29 @@ module M1' (Gendarme_json : JSON) (Gendarme_toml : TOML) = struct
   include Gendarme_json.Prelude
   include Gendarme_toml.Prelude
   type t1 = { t1_foo: int [@cbor "foo"] [@csv "xxx"] [@csv.json "foo"] [@csv.yaml "bar"]
-                          [@json "foo"] [@msgpack "foo"] [@yaml "foo"] [@toml "foo"] } [@@marshal]
+                          [@json "foo"] [@msgpack "foo"] [@sexp "foo"] [@yaml "foo"] [@toml "foo"] }
+            [@@marshal]
   let v1 = { t1_foo = 42 }
   type t2 = { t2_foo: int [@cbor "foo"] [@csv "foo"] [@csv.json "foo"] [@json "foo"];
               t2_bar: float [@csv "bar"] [@csv.json "bar"] [@msgpack "bar"] [@yaml "bar"];
-              t3_baz: string [@csv "baz"] [@csv.json "baz"] [@toml "baz"] } [@@marshal]
+              t3_baz: string [@csv "baz"] [@csv.json "baz"] [@sexp "baz"] [@toml "baz"] }
+            [@@marshal]
   let v2 = { t2_foo = 42; t2_bar = 1.1; t3_baz = "foo" }
   type t3 = { t3_foo: int [@cbor "foo"] [@csv "foo"] [@csv.json "foo"] [@json "foo"]
-                          [@msgpack "foo"] [@yaml "foo"] [@toml "foo"];
+                          [@msgpack "foo"] [@sexp "foo"] [@yaml "foo"] [@toml "foo"];
               t3_bar: float [@cbor "bar"] [@csv "bar"] [@csv.json "bar"] [@json "bar"]
-                            [@msgpack "bar"] [@yaml "bar"] [@toml "bar"] } [@@marshal]
+                            [@msgpack "bar"] [@sexp "bar"] [@yaml "bar"] [@toml "bar"] } [@@marshal]
   let v3 = { t3_foo = 42; t3_bar = 1.1 }
   type t4 = { t4_foo: int [@cbor "foo"] [@csv.json "foo"] [@json "foo"] [@msgpack "foo"]
-                          [@yaml "foo"] [@toml "foo"];
+                          [@sexp "foo"] [@yaml "foo"] [@toml "foo"];
               t4_bar: t1 [@cbor "bar"] [@csv.json "bar"] [@json "bar"] [@msgpack "bar"]
-                         [@yaml "bar"] [@toml "bar"] } [@@marshal]
+                         [@sexp "bar"] [@yaml "bar"] [@toml "bar"] } [@@marshal]
   let v4 = { t4_foo = 42; t4_bar = { t1_foo = 42 } }
   type t5 = { t5_foo: int [@cbor "foo"] [@csv "foo"] [@csv.json "foo"] [@json "foo"]
-                          [@msgpack "foo"] [@yaml "foo"] [@toml "foo"];
+                          [@msgpack "foo"] [@sexp "foo"] [@yaml "foo"] [@toml "foo"];
               t5_bar: int * string [@cbor "bar"] [@csv "bar"] [@csv.json "bar"] [@json "bar"]
-                                   [@msgpack "bar"] [@yaml "bar"] [@toml "bar"] } [@@marshal]
+                                   [@msgpack "bar"] [@sexp "bar"] [@yaml "bar"] [@toml "bar"] }
+            [@@marshal]
   let v5 = { t5_foo = 42; t5_bar = (1, "bar") }
   let v5' = { t5_foo = 123; t5_bar = (3, "baz") }
 end
@@ -581,6 +636,22 @@ let test_records_msgpack () =
   check string "t5l0>" "\144" M1.([%encode.Msgpack] ~v:[] (Gendarme.list t5));
   check bool "t5l0<" true M1.([%decode.Msgpack] ~v:"\144" (Gendarme.list t5) = [])
 
+(** A few record tests with S-Expressions *)
+let test_records_sexp () =
+  check string "t1>" "((foo 42))" M1.([%encode.Sexp] ~v:v1 t1);
+  check string "t2>" "((baz foo))" M1.([%encode.Sexp] ~v:v2 t2);
+  check string "t3>" "((foo 42)(bar 1.1))" M1.([%encode.Sexp] ~v:v3 t3);
+  check bool "t3<" true M1.([%decode.Sexp] ~v:"((foo 42)(bar 1.1))" t3 = v3);
+  check string "t4>" "((foo 42)(bar((foo 42))))" M1.([%encode.Sexp] ~v:v4 t4);
+  check bool "t4<" true M1.([%decode.Sexp] ~v:"((foo 42)(bar((foo 42))))" t4 = v4);
+  check string "t5>" "((foo 42)(bar(1 bar)))" M1.([%encode.Sexp] ~v:v5 t5);
+  check bool "t5<" true M1.([%decode.Sexp] ~v:"((foo 42)(bar(1 bar)))" t5 = v5);
+  let sx = "(((foo 42)(bar(1 bar)))((foo 123)(bar(3 baz))))" in
+  check string "t5l>" sx M1.([%encode.Sexp] ~v:[v5; v5'] (Gendarme.list t5));
+  check bool "t5l<" true M1.([%decode.Sexp] ~v:sx (Gendarme.list t5) = [v5; v5']);
+  check string "t5l0>" "()" M1.([%encode.Sexp] ~v:[] (Gendarme.list t5));
+  check bool "t5l0<" true M1.([%decode.Sexp] ~v:"()" (Gendarme.list t5) = [])
+
 (** A few record tests with TOML *)
 let test_records_toml ((module Gendarme_toml : TOML) as m) () =
   let module M1 = M1' (Gendarme_yojson) (Gendarme_toml) in
@@ -638,7 +709,7 @@ module M2' (Gendarme_json : JSON) (Gendarme_toml : TOML) = struct
   type t3 = Foo3 of t3 list | Bar3 of M1.t5 [@@marshal]
   let v3 = Foo3 [Foo3 []]
   let v3' = Bar3 { t5_foo = 42; t5_bar = (12, "foo") }
-  type t4 = { foo4: t2 [@cbor] [@csv] [@csv.json] [@json] [@msgpack] [@yaml] [@toml]
+  type t4 = { foo4: t2 [@cbor] [@csv] [@csv.json] [@json] [@msgpack] [@sexp] [@yaml] [@toml]
                        [@default Foo2] } [@@marshal]
   let v4 = { foo4 = Foo2 }
   let v4' = { foo4 = Bar2 (2, "foo") }
@@ -769,6 +840,29 @@ let test_variants_msgpack () =
   check bool "t5 1<" true M2.([%decode.Msgpack] ~v:"\146\164Foo5\129\163foo\001" t5 = v5);
   M2.([%decode.Msgpack] ~v:"\146\164Bar5\130\163foo\002\163bar\203@\b\204\204\204\204\204\205" t5
       = v5') |> check bool "t5 2<" true
+
+(** A few variant tests with S-Expressions *)
+let test_variants_sexp () =
+  check string "t1 1>" "Foo1" M2.([%encode.Sexp] ~v:v1 t1);
+  check string "t1 2>" "Bar1" M2.([%encode.Sexp] ~v:v1' t1);
+  check bool "t1 1<" true M2.([%decode.Sexp] ~v:"Foo1" t1 = v1);
+  check bool "t1 2<" true M2.([%decode.Sexp] ~v:"Bar1" t1 = v1');
+  check string "t2 1>" "Foo2" M2.([%encode.Sexp] ~v:v2 t2);
+  check string "t2 2>" "(Bar2 42 bar)" M2.([%encode.Sexp] ~v:v2' t2);
+  check bool "t2 1<" true M2.([%decode.Sexp] ~v:"Foo2" t2 = v2);
+  check bool "t2 2<" true M2.([%decode.Sexp] ~v:"(Bar2 42 bar)" t2 = v2');
+  check string "t3 1>" "(Foo3((Foo3())))" M2.([%encode.Sexp] ~v:v3 t3);
+  check string "t3 2>" "(Bar3((foo 42)(bar(12 foo))))" M2.([%encode.Sexp] ~v:v3' t3);
+  check bool "t3 1<" true M2.([%decode.Sexp] ~v:"(Foo3((Foo3())))" t3 = v3);
+  check bool "t3 2<" true (M2.([%decode.Sexp] ~v:"(Bar3((foo 42)(bar(12 foo))))" t3 = v3'));
+  check string "t4 1>" "((foo4 Foo2))" M2.([%encode.Sexp] ~v:v4 t4);
+  check string "t4 2>" "((foo4(Bar2 2 foo)))" M2.([%encode.Sexp] ~v:v4' t4);
+  check bool "t4 1<" true M2.([%decode.Sexp] ~v:"((foo4 Foo2))" t4 = v4);
+  check bool "t4 2<" true M2.([%decode.Sexp] ~v:"((foo4(Bar2 2 foo)))" t4 = v4');
+  check string "t5 1>" "(Foo5((foo 1)))" M2.([%encode.Sexp] ~v:v5 t5);
+  check string "t5 2>" "(Bar5((foo 2)(bar 3.1)))" M2.([%encode.Sexp] ~v:v5' t5);
+  check bool "t5 1<" true M2.([%decode.Sexp] ~v:"(Foo5((foo 1)))" t5 = v5);
+  check bool "t5 2<" true M2.([%decode.Sexp] ~v:"(Bar5((foo 2)(bar 3.1)))" t5 = v5')
 
 (** A few variant tests with TOML *)
 let test_variants_toml ((module Gendarme_toml : TOML) as m) () =
@@ -957,6 +1051,27 @@ let test_proxies_msgpack () =
   let s = M3.([%decode.Msgpack] ~v:mp t4 |> Hashtbl.to_seq) in
   check bool "t4<" true (seq_eq s M3.s4 || seq_eq s M3.s4')
 
+(** A few proxy tests with S-Expressions *)
+let test_proxies_sexp () =
+  check string "t1>" "(1 2 3 4 5)" M3.([%encode.Sexp] ~v:v1 t1);
+  check bool "t1<" true M3.([%decode.Sexp] ~v:"(1 2 3 4 5)" t1 |> seq_eq v1);
+  (* The Hashtbl iteration order is unspecified, so we check the two combinations *)
+  let sx = "((foo 42)(bar 12))" in
+  let sx' = "((bar 12)(foo 42))" in
+  check bool "t2>" true M3.(let s = [%encode.Sexp] ~v:v2 t2 in s = sx || s = sx');
+  let s = M3.([%decode.Sexp] ~v:sx t2 |> Hashtbl.to_seq) in
+  check bool "t2<" true (seq_eq s M3.s2 || seq_eq s M3.s2');
+  let sx = "((1.1 42)(2.5 12))" in
+  let sx' = "((2.5 12)(1.1 42))" in
+  check bool "t3>" true M3.(let s = [%encode.Sexp] ~v:v3 t3 in s = sx || s = sx');
+  let s = M3.([%decode.Sexp] ~v:sx t3 |> Hashtbl.to_seq) in
+  check bool "t3<" true (seq_eq s M3.s3 || seq_eq s M3.s3');
+  let sx = "(((1 2)3)((4 5)6))" in
+  let sx' = "(((4 5)6)((1 2)3))" in
+  check bool "t4>" true M3.(let s = [%encode.Sexp] ~v:v4 t4 in s = sx || s = sx');
+  let s = M3.([%decode.Sexp] ~v:sx t4 |> Hashtbl.to_seq) in
+  check bool "t4<" true (seq_eq s M3.s4 || seq_eq s M3.s4')
+
 (** A few proxy tests with TOML *)
 let test_proxies_toml ((module Gendarme_toml : TOML) as m) () =
   check string "t1>" "__value = [1, 2, 3, 4, 5]\n" M3.([%encode.Toml] ~v:v1 t1);
@@ -1091,6 +1206,20 @@ let test_wrappers_msgpack () =
   check bool "M2.t<" true (seq_eq s M4.s || seq_eq s M4.s');
   check string "M3.t>" "\149\001\002\003\005\b" M4.([%encode.Msgpack] ~v:v3 M3.t);
   check bool "M3.t<" true M4.([%decode.Msgpack] ~v:"\149\001\002\003\005\b" M3.t |> M3.equal v3)
+
+(** A few wrapper tests with S-Expressions *)
+let test_wrappers_sexp () =
+  let sx = "((1 2)(3 5))" in
+  check string "M1.t>" sx M4.(M1.t Gendarme.int |> [%encode.Sexp] ~v:v1);
+  check bool "M1.t<" true M4.(M1.t Gendarme.int |> [%decode.Sexp] ~v:sx |> M1.to_seq |> seq_eq s);
+  (* The Hashtbl iteration order is unspecified, so we check the two combinations *)
+  let sx' = "((3 5)(1 2))" in
+  let s = M4.(M2.t Gendarme.int |> [%encode.Sexp] ~v:v2) in
+  check bool "M2.t>" true (s = sx || s = sx');
+  let s = M4.(M2.t Gendarme.int |> [%decode.Sexp] ~v:sx |> M2.to_seq) in
+  check bool "M2.t<" true (seq_eq s M4.s || seq_eq s M4.s');
+  check string "M3.t>" "(1 2 3 5 8)" M4.([%encode.Sexp] ~v:v3 M3.t);
+  check bool "M3.t<" true M4.([%decode.Sexp] ~v:"(1 2 3 5 8)" M3.t |> M3.equal v3)
 
 (** A few wrapper tests with TOML *)
 let test_wrappers_toml ((module Gendarme_toml : TOML) as m) () =
@@ -1425,6 +1554,59 @@ let test_polymorphic_variants_msgpack () =
   check string "t10 2>" "\146\163Baz\163Foo" M5.([%encode.Msgpack] ~v:v6 t10');
   check bool "t10 1<" true M5.([%decode.Msgpack] ~v:"\163Foo" t10 = v1);
   check bool "t10 2<" true M5.([%decode.Msgpack] ~v:"\146\163Baz\163Foo" t10' = v6)
+
+(** A few polymorphic variant tests with S-Expressions *)
+let test_polymorphic_variants_sexp () =
+  check string "t1 1>" "Foo" M5.([%encode.Sexp] ~v:v1 t1);
+  check string "t1 2>" "(Bar 42)" M5.([%encode.Sexp] ~v:v1' t1);
+  check bool "t1 1<" true M5.([%decode.Sexp] ~v:"Foo" t1 = v1);
+  check bool "t1 2<" true M5.([%decode.Sexp] ~v:"(Bar 42)" t1 = v1');
+  check string "t2 1>" "foo" M5.([%encode.Sexp] ~v:v2 t2);
+  check string "t2 2>" "(bar 42 bar)" M5.([%encode.Sexp] ~v:v2' t2);
+  check bool "t2 1<" true M5.([%decode.Sexp] ~v:"foo" t2 = v2);
+  check bool "t2 2<" true M5.([%decode.Sexp] ~v:"(bar 42 bar)" t2 = v2');
+  check string "t3 1>" "(Foo((Foo())))" M5.([%encode.Sexp] ~v:v3 t3);
+  check string "t3 2>" "(Bar((foo 42)(bar(12 foo))))" M5.([%encode.Sexp] ~v:v3' t3);
+  check bool "t3 1<" true M5.([%decode.Sexp] ~v:"(Foo((Foo())))" t3 = v3);
+  check bool "t3 2<" true M5.([%decode.Sexp] ~v:"(Bar((foo 42)(bar(12 foo))))" t3 = v3');
+  check string "t4 1>" "Foo" M5.([%encode.Sexp] ~v:v1 (t4 Gendarme.int));
+  check string "t4 2>" "(Bar 42)" M5.([%encode.Sexp] ~v:v1' (t4 Gendarme.int));
+  check string "t4 3>" "(Baz 1)" M5.([%encode.Sexp] ~v:v4 (t4 Gendarme.int));
+  check string "t4 4>" "(Baz test)" M5.([%encode.Sexp] ~v:v4' (t4 Gendarme.string));
+  check bool "t4 1<" true M5.([%decode.Sexp] ~v:"Foo" (t4 Gendarme.int) = v1);
+  check bool "t4 2<" true M5.([%decode.Sexp] ~v:"(Bar 42)" (t4 Gendarme.int) = v1');
+  check bool "t4 3<" true M5.([%decode.Sexp] ~v:"(Baz 1)" (t4 Gendarme.int) = v4);
+  check bool "t4 4<" true M5.([%decode.Sexp] ~v:"(Baz test)" (t4 Gendarme.string) = v4');
+  check string "t5 1>" "Foo" M5.([%encode.Sexp] ~v:v1 t5);
+  check string "t5 2>" "foo" M5.([%encode.Sexp] ~v:v2 t5);
+  check string "t5 3>" "(Baz test)" M5.([%encode.Sexp] ~v:v4' t5);
+  check string "t5 4>" "Qux" M5.([%encode.Sexp] ~v:v5 t5);
+  check bool "t5 1<" true M5.([%decode.Sexp] ~v:"Foo" t5 = v1);
+  check bool "t5 2<" true M5.([%decode.Sexp] ~v:"foo" t5 = v2);
+  check bool "t5 3<" true M5.([%decode.Sexp] ~v:"(Baz test)" t5 = v4');
+  check bool "t5 4<" true M5.([%decode.Sexp] ~v:"Qux" t5 = v5);
+  check string "t6 1>" "Foo" M5.([%encode.Sexp] ~v:v1 t6);
+  check string "t6 2>" "(Baz Foo)" M5.([%encode.Sexp] ~v:v6 t6);
+  check bool "t6 1<" true M5.([%decode.Sexp] ~v:"Foo" t6 = v1);
+  check bool "t6 2<" true M5.([%decode.Sexp] ~v:"(Baz Foo)" t6 = v6);
+  check string "t7 1>" "Foo" M5.([%encode.Sexp] ~v:v1 t7);
+  check string "t7 2>" "(Baz Foo)" M5.([%encode.Sexp] ~v:v6 t7);
+  check bool "t7 1<" true M5.([%decode.Sexp] ~v:"Foo" t7 = v1);
+  check bool "t7 2<" true M5.([%decode.Sexp] ~v:"(Baz Foo)" t7 = v6);
+  check string "t8 1>" "(Foo Bar)" M5.([%encode.Sexp] ~v:v8 t8);
+  check string "t8 2>" "Bar" M5.([%encode.Sexp] ~v:v8' t8);
+  check bool "t8 1<" true M5.([%decode.Sexp] ~v:"(Foo Bar)" t8 = v8);
+  check bool "t8 2<" true M5.([%decode.Sexp] ~v:"Bar" t8 = v8');
+  check string "t9 1>" "Foo" M5.([%encode.Sexp] ~v:v1 t9);
+  check string "t9 2>" "Bar" M5.([%encode.Sexp] ~v:v8' t9);
+  check string "t9 3>" "Baz" M5.([%encode.Sexp] ~v:v9 t9);
+  check bool "t9 1<" true M5.([%decode.Sexp] ~v:"Foo" t9 = v1);
+  check bool "t9 2<" true M5.([%decode.Sexp] ~v:"Bar" t9 = v8');
+  check bool "t9 3<" true M5.([%decode.Sexp] ~v:"Baz" t9 = v9);
+  check string "t10 1>" "Foo" M5.([%encode.Sexp] ~v:v1 t10);
+  check string "t10 2>" "(Baz Foo)" M5.([%encode.Sexp] ~v:v6 t10');
+  check bool "t10 1<" true M5.([%decode.Sexp] ~v:"Foo" t10 = v1);
+  check bool "t10 2<" true M5.([%decode.Sexp] ~v:"(Baz Foo)" t10' = v6)
 
 (** A few polymorphic variant tests with TOML *)
 let test_polymorphic_variants_toml ((module Gendarme_toml : TOML) as m) () =
@@ -1915,6 +2097,7 @@ let () =
       ("test_simple_types_csv_yaml", `Quick, test_simple_types_csv_yaml)::
       modularize ("test_simple_types_json", `Quick, test_simple_types_json) json @
       ("test_simple_types_msgpack", `Quick, test_simple_types_msgpack)::
+      ("test_simple_types_sexp", `Quick, test_simple_types_sexp)::
       modularize ("test_simple_types_toml", `Quick, test_simple_types_toml) toml @
       [("test_simple_types_yaml", `Quick, test_simple_types_yaml)]);
     ("numbers",
@@ -1923,6 +2106,7 @@ let () =
       ("test_numbers_csv_json", `Quick, test_numbers_csv_json)::
       modularize ("test_numbers_json", `Quick, test_numbers_json) json @
       ("test_numbers_msgpack", `Quick, test_numbers_msgpack)::
+      ("test_numbers_sexp", `Quick, test_numbers_sexp)::
       modularize ("test_numbers_toml", `Quick, test_numbers_toml) toml @
       [("test_numbers_yaml", `Quick, test_numbers_yaml)]);
     ("records",
@@ -1931,6 +2115,7 @@ let () =
       ("test_records_csv_json", `Quick, test_records_csv_json)::
       modularize ("test_records_json", `Quick, test_records_json) json @
       ("test_records_msgpack", `Quick, test_records_msgpack)::
+      ("test_records_sexp", `Quick, test_records_sexp)::
       modularize ("test_records_toml", `Quick, test_records_toml) toml @
       [("test_records_yaml", `Quick, test_records_yaml)]);
     ("variants",
@@ -1939,6 +2124,7 @@ let () =
       ("test_variants_csv_json", `Quick, test_variants_csv_json)::
       modularize ("test_variants_json", `Quick, test_variants_json) json @
       ("test_variants_msgpack", `Quick, test_variants_msgpack)::
+      ("test_variants_sexp", `Quick, test_variants_sexp)::
       modularize ("test_variants_toml", `Quick, test_variants_toml) toml @
       [("test_variants_yaml", `Quick, test_variants_yaml)]);
     ("proxies",
@@ -1947,6 +2133,7 @@ let () =
       ("test_proxies_csv_json", `Quick, test_proxies_csv_json)::
       modularize ("test_proxies_json", `Quick, test_proxies_json) json @
       ("test_proxies_msgpack", `Quick, test_proxies_msgpack)::
+      ("test_proxies_sexp", `Quick, test_proxies_sexp)::
       modularize ("test_proxies_toml", `Quick, test_proxies_toml) toml @
       [("test_proxies_yaml", `Quick, test_proxies_yaml)]);
     ("wrappers",
@@ -1955,6 +2142,7 @@ let () =
       ("test_wrappers_csv_json", `Quick, test_wrappers_csv_json)::
       modularize ("test_wrappers_json", `Quick, test_wrappers_json) json @
       ("test_wrappers_msgpack", `Quick, test_wrappers_msgpack)::
+      ("test_wrappers_sexp", `Quick, test_wrappers_sexp)::
       modularize ("test_wrappers_toml", `Quick, test_wrappers_toml) toml @
       [("test_wrappers_yaml", `Quick, test_wrappers_yaml)]);
     ("polymorphic variants",
@@ -1963,6 +2151,7 @@ let () =
       ("test_polymorphic_variants_csv_json", `Quick, test_polymorphic_variants_csv_json)::
       modularize ("test_polymorphic_variants_json", `Quick, test_polymorphic_variants_json) json @
       ("test_polymorphic_variants_msgpack", `Quick, test_polymorphic_variants_msgpack)::
+      ("test_polymorphic_variants_sexp", `Quick, test_polymorphic_variants_sexp)::
       modularize ("test_polymorphic_variants_toml", `Quick, test_polymorphic_variants_toml) toml @
       [("test_polymorphic_variants_yaml", `Quick, test_polymorphic_variants_yaml)]);
     ("features", [

@@ -25,6 +25,13 @@
  (preprocess (pps ppx_marshal_ext)))
 
 (library
+ (name gendarme_sexp)
+ (public_name gendarme-sexp)
+ (modules gendarme_sexp)
+ (libraries gendarme sexplib)
+ (preprocess (pps ppx_marshal_ext)))
+
+(library
  (name gendarme_yaml)
  (public_name gendarme-yaml)
  (modules gendarme_yaml)

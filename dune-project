@@ -69,6 +69,15 @@
   (otoml (>= 0.9.2))))
 
 (package
+ (name gendarme-sexp)
+ (synopsis "Libraries to marshal OCaml data structures (S-Expressions)")
+ (description "This package allows to marshal OCaml data structures to S-Expressions")
+ (maintenance_intent "(latest)")
+ (depends
+  (ppx_marshal_ext (= :version))
+  (sexplib (>= v0.14.0))))
+
+(package
  (name gendarme-to-ml)
  (synopsis "Libraries to marshal OCaml data structures (TOML [toml])")
  (description "This package allows to marshal OCaml data structures to TOML using toml")
@@ -115,6 +124,7 @@
   (gendarme-ezjsonm (and (= :version) :with-test))
   (gendarme-msgpack (and (= :version) :with-test))
   (gendarme-otoml (and (= :version) :with-test))
+  (gendarme-sexp (and (= :version) :with-test))
   (gendarme-to-ml (and (= :version) :with-test))
   (gendarme-yaml (and (= :version) :with-test))
   (gendarme-yojson (and (= :version) :with-test))
